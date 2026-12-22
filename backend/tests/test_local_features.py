@@ -219,6 +219,17 @@ def test_published_ui_origin_may_call_without_the_token(monkeypatch):
     assert check_request("POST", {"origin": "https://evil.example"}) is not None
 
 
+def test_same_origin_matches_host_and_scheme():
+
+    from config.security import is_same_origin
+
+    assert is_same_origin("https://jarvis.onrender.com", "jarvis.onrender.com", "https") is True
+    assert is_same_origin("https://jarvis.onrender.com/", "jarvis.onrender.com", "https") is True
+    assert is_same_origin("https://evil.example", "jarvis.onrender.com", "https") is False
+    assert is_same_origin("http://jarvis.onrender.com", "jarvis.onrender.com", "https") is False
+    assert is_same_origin("", "jarvis.onrender.com", "https") is False
+
+
 def test_briefing_mentions_the_day_and_stats(tmp_path):
 
     from reminders.briefing import build_briefing

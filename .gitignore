@@ -21,6 +21,9 @@ tmp/
 *.bak
 debug_*
 
+# Built UI copied into the backend for the Docker image
+backend/web/
+
 # Release archives are build output, never part of the repo
 *.zip
 *.rar

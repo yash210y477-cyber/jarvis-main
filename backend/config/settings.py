@@ -60,6 +60,10 @@ class Settings:
     # Optional extra secret for state-changing requests (X-Jarvis-Token).
     LOCAL_TOKEN = os.getenv("JARVIS_LOCAL_TOKEN", "")
 
+    # Public deploy login: when set, every request needs HTTP Basic auth with
+    # this password (any username). Empty = no login prompt (local use).
+    PASSWORD = os.getenv("JARVIS_PASSWORD", "")
+
     # Root folder the sandboxed file/shell tools may touch.
     WORKSPACE_ROOT = str(Path(__file__).resolve().parents[2])
 

@@ -1,0 +1,23 @@
+# Never send secrets, local installs, build output or runtime data to the image.
+.git
+.gitignore
+.freebuff
+.ruff_cache
+scratch
+tmp
+*.zip
+*.rar
+*.7z
+*.log
+*.pem
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+backend/.venv
+backend/.env
+backend/data
+backend/web
+backend/scripts
+frontend/mina/node_modules
+frontend/mina/dist
+frontend/mina/.env

@@ -117,6 +117,7 @@ friendly message when its settings are missing.
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `ENABLE_OLLAMA` | Local model, no API key |
 | `JARVIS_LOCAL_TOKEN` | Require `X-Jarvis-Token` on state-changing requests |
 | `JARVIS_PUBLIC_ORIGINS` | Comma-separated UI origins allowed without the token (a published frontend) |
+| `JARVIS_PASSWORD` | Public deploy login (HTTP Basic auth, any username); empty = no prompt |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SSL` | Sending email |
 | `IMAP_HOST`, `IMAP_PORT` | Reading the inbox (uses `SMTP_USER`/`SMTP_PASSWORD`) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS` | Telegram bridge |
@@ -154,6 +155,27 @@ cd backend
 - Provider keys never leave the backend.
 - Set `JARVIS_LOCAL_TOKEN` if other local processes should not be able to drive
   the assistant.
+
+## Deploy full stack (Render, Docker)
+
+`Dockerfile` builds one image: the Vite UI is built and FastAPI serves it on
+`$PORT`, so one URL is the whole app. `render.yaml` is a Render Blueprint for
+the free plan.
+
+1. Push this branch to GitHub.
+2. On Render: **New +** -> **Blueprint** -> pick the repo (it reads
+   `render.yaml`).
+3. Fill the secret values: `JARVIS_PASSWORD` (the login) and at least one AI
+   key, e.g. `GROQ_API_KEY`.
+4. Deploy. Open the URL: the browser asks for a username and password. Any
+   username works; the password is `JARVIS_PASSWORD`.
+
+The server image uses `backend/requirements-server.txt` (no voice, no local
+embeddings, no Windows packages). Chat, providers, memory, reminders, files
+and pure-Python tools work. Windows-only parts (desktop apps, screen, mic,
+TTS, Telegram calls) answer with a friendly message. The free plan sleeps
+after 15 minutes without traffic, and its disk is temporary: data in
+`backend/data` resets on restart.
 
 ## Deploy (frontend)
 

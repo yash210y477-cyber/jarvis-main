@@ -1,3 +1,5 @@
+import base64
+import hmac
 import platform
 import socket
 import subprocess
@@ -17,7 +19,7 @@ from brain.brain import Brain
 from api.files import router as files_router
 from api.preferences import router as preferences_router
 from api.voice import router as voice_router
-from config.security import check_request
+from config.security import check_request, is_same_origin
 from config.settings import settings
 
 app = FastAPI(
@@ -26,6 +28,8 @@ app = FastAPI(
 )
 
 brain = Brain()
+
+WEB_DIR = Path(__file__).parent / "web"
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,18 +40,63 @@ app.add_middleware(
 )
 
 
+def _same_origin(request) -> bool:
+    origin = request.headers.get("origin")
+
+    if not origin:
+        return False
+
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+
+    scheme = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0]
+
+    return is_same_origin(origin, host, scheme)
+
+
+@app.middleware("http")
+async def password_guard(request, call_next):
+    """Login prompt for a public deploy (HTTP Basic auth, opt-in by env)."""
+
+    password = settings.PASSWORD
+
+    if not password:
+        return await call_next(request)
+
+    given = ""
+
+    header = request.headers.get("authorization", "")
+
+    if header.lower().startswith("basic "):
+        try:
+            given = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8").split(":", 1)[-1]
+        except Exception:
+            given = ""
+
+    if not hmac.compare_digest(given, password):
+        return JSONResponse(
+            status_code=401,
+            content={"success": False, "error": "Login required."},
+            headers={"WWW-Authenticate": 'Basic realm="JARVIS"'},
+        )
+
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def origin_guard(request, call_next):
     """Reject state-changing calls from foreign origins."""
 
-    error = check_request(request.method, request.headers)
+    # The app's own page (same origin) is trusted, also behind a proxy.
+    if not _same_origin(request):
 
-    if error:
+        error = check_request(request.method, request.headers)
 
-        return JSONResponse(
-            status_code=403,
-            content={"success": False, "error": error},
-        )
+        if error:
+
+            return JSONResponse(
+                status_code=403,
+                content={"success": False, "error": error},
+            )
 
     return await call_next(request)
 
@@ -105,6 +154,11 @@ def network_state() -> str:
 
 @app.get("/")
 def home():
+    index = WEB_DIR / "index.html"
+
+    if index.is_file():
+        return FileResponse(index)
+
     return {
         "assistant": "JARVIS",
         "status": "Running"
@@ -465,7 +519,11 @@ async def voice_socket(websocket: WebSocket):
 
     origin = (websocket.headers.get("origin") or "").rstrip("/")
 
-    if origin and origin not in settings.ALLOWED_ORIGINS:
+    ws_host = websocket.headers.get("host") or ""
+
+    ws_scheme = (websocket.headers.get("x-forwarded-proto") or "http").split(",")[0]
+
+    if origin and origin not in settings.ALLOWED_ORIGINS and not is_same_origin(origin, ws_host, ws_scheme):
 
         await websocket.close(code=1008)
 
@@ -853,3 +911,22 @@ def telegram_call_hangup(data: dict):
         raise HTTPException(status_code=400, detail="chat_id is required")
 
     return CALL_BRIDGE.hangup(chat_id)
+
+
+# Built UI (Docker image): serve static files, let the SPA own the other routes.
+if WEB_DIR.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    _assets = WEB_DIR / "assets"
+
+    if _assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=_assets), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def web_files(path: str):
+        target = (WEB_DIR / path).resolve()
+
+        if path and WEB_DIR.resolve() in target.parents and target.is_file():
+            return FileResponse(target)
+
+        return FileResponse(WEB_DIR / "index.html")

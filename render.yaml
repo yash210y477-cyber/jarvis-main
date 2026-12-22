@@ -1,0 +1,36 @@
+# Render Blueprint: one Docker web service for the whole JARVIS project.
+# Create it on Render: New + > Blueprint > pick this repo. Fill the secret
+# values in the dashboard; they are not stored in git.
+services:
+  - type: web
+    name: jarvis
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      # Browser login prompt password. Pick a long random value.
+      - key: JARVIS_PASSWORD
+        sync: false
+      # At least one AI provider key.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: ZAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: JARVIS_LANGUAGE
+        value: hinglish
+      # No local embedding model in the slim image.
+      - key: SEMANTIC_MEMORY
+        value: "0"
+      # No local Ollama in the cloud.
+      - key: ENABLE_OLLAMA
+        value: "0"
+      # No desktop (toast, push-to-talk) or Telegram side services on the server.
+      - key: JARVIS_NOTIFICATIONS
+        value: "0"
+      - key: COMPANION_AUTOSTART
+        value: "0"

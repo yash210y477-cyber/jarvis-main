@@ -17,6 +17,21 @@ def test_home():
     assert response.json()["assistant"] == "JARVIS"
 
 
+def test_password_guard_asks_for_login_when_password_is_set(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    assert client.get("/").status_code == 401
+
+    assert client.get("/", headers={"Authorization": "Basic bad"}).status_code == 401
+
+    ok = client.get("/", auth=("jarvis", "open-sesame"))
+
+    assert ok.status_code == 200
+
+    assert ok.json()["assistant"] == "JARVIS"
+
+
 def test_system_info_always_returns_numbers():
 
     response = client.get("/system-info")

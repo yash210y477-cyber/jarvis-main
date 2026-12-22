@@ -41,6 +41,21 @@ def is_allowed_origin(origin: Optional[str]) -> bool:
     return normalized in allowed
 
 
+def is_same_origin(origin: Optional[str], host: Optional[str], scheme: Optional[str]) -> bool:
+    """True when the Origin header names this host and scheme (own page)."""
+
+    normalized = normalize_origin(origin)
+
+    host = (host or "").strip().lower()
+
+    scheme = (scheme or "").strip().lower()
+
+    if not normalized or not host or not scheme:
+        return False
+
+    return normalized == f"{scheme}://{host}"
+
+
 def check_request(method: str, headers) -> Optional[str]:
     """
     Validate a state-changing HTTP request.
