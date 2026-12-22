@@ -116,6 +116,7 @@ friendly message when its settings are missing.
 | `ANTHROPIC_API_KEY` | Final Claude fallback |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `ENABLE_OLLAMA` | Local model, no API key |
 | `JARVIS_LOCAL_TOKEN` | Require `X-Jarvis-Token` on state-changing requests |
+| `JARVIS_PUBLIC_ORIGINS` | Comma-separated UI origins allowed without the token (a published frontend) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SSL` | Sending email |
 | `IMAP_HOST`, `IMAP_PORT` | Reading the inbox (uses `SMTP_USER`/`SMTP_PASSWORD`) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS` | Telegram bridge |
@@ -153,6 +154,29 @@ cd backend
 - Provider keys never leave the backend.
 - Set `JARVIS_LOCAL_TOKEN` if other local processes should not be able to drive
   the assistant.
+
+## Deploy (frontend)
+
+The UI is published as a static site on Freebuff Sites:
+
+- Production: <https://jarvis-ui-clqyni.freebuff.site>
+- Preview: <https://jarvis-ui-clqyni-preview.freebuff.site>
+
+The published build calls `http://127.0.0.1:8080`, so it reaches only the
+backend that runs on that computer. Put the site origins in
+`JARVIS_PUBLIC_ORIGINS` in `backend\.env` so the backend accepts those calls
+without the local token. The token stays out of the public build.
+
+To publish a new build (site id and URLs are in `frontend/mina/site/site.json`):
+
+```bat
+cd frontend\mina
+set VITE_API_URL=http://127.0.0.1:8080
+set VITE_JARVIS_TOKEN=
+npm run build
+```
+
+Then deploy `frontend/mina/deploy.json` (worker `site/worker.js`, assets `dist/`).
 
 ## Known limitations
 

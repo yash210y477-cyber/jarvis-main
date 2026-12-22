@@ -176,6 +176,17 @@ class Settings:
     "http://127.0.0.1:8080",
 ]
 
+    # Extra UI origins for a published frontend build, comma separated
+    # (JARVIS_PUBLIC_ORIGINS=https://your-site.example). They join
+    # ALLOWED_ORIGINS and may call the API without the local token.
+    PUBLIC_ORIGINS = [
+        item.strip().rstrip("/")
+        for item in os.getenv("JARVIS_PUBLIC_ORIGINS", "").split(",")
+        if item.strip()
+    ]
+
+    ALLOWED_ORIGINS = ALLOWED_ORIGINS + PUBLIC_ORIGINS
+
     # ==========================================================
     # EMAIL (SMTP to send, IMAP to read; the user's own mailbox)
     # ==========================================================

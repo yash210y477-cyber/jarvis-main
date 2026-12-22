@@ -204,6 +204,21 @@ def test_local_token_is_required_for_changes(monkeypatch):
     assert check_request("GET", {}) is None
 
 
+def test_published_ui_origin_may_call_without_the_token(monkeypatch):
+
+    from config.security import check_request
+
+    monkeypatch.setattr(settings, "LOCAL_TOKEN", "secret")
+    monkeypatch.setattr(settings, "PUBLIC_ORIGINS", ["https://jarvis-ui.example"])
+
+    # The listed origin works with or without a trailing slash.
+    assert check_request("POST", {"origin": "https://jarvis-ui.example"}) is None
+    assert check_request("POST", {"origin": "https://jarvis-ui.example/"}) is None
+
+    # Any other origin still needs the token.
+    assert check_request("POST", {"origin": "https://evil.example"}) is not None
+
+
 def test_briefing_mentions_the_day_and_stats(tmp_path):
 
     from reminders.briefing import build_briefing

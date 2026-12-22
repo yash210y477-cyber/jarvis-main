@@ -1,0 +1,6 @@
+{
+  "siteId": "1333f2bb-9904-4ddc-8e4b-6935cc237306",
+  "production": "https://jarvis-ui-clqyni.freebuff.site",
+  "preview": "https://jarvis-ui-clqyni-preview.freebuff.site",
+  "manifest": "frontend/mina/deploy.json"
+}

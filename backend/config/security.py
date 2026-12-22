@@ -55,15 +55,23 @@ def check_request(method: str, headers) -> Optional[str]:
     # is easy for a local script to fake, so nothing is trusted without it.
     token = settings.LOCAL_TOKEN
 
+    origin = headers.get("origin")
+
+    public = {normalize_origin(item) for item in settings.PUBLIC_ORIGINS}
+
+    if token and headers.get("x-jarvis-token") == token:
+
+        return None
+
+    # An origin the user listed in JARVIS_PUBLIC_ORIGINS (a published UI) may
+    # call without the token: browsers cannot fake the Origin header.
+    if origin and normalize_origin(origin) in public:
+
+        return None
+
     if token:
 
-        if headers.get("x-jarvis-token") == token:
-
-            return None
-
         return "Missing or invalid local token."
-
-    origin = headers.get("origin")
 
     if not is_allowed_origin(origin):
         return "Origin not allowed."
