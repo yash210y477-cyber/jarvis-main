@@ -59,7 +59,8 @@ async def password_guard(request, call_next):
 
     password = settings.PASSWORD
 
-    if not password:
+    # Host health checks must answer without a login.
+    if not password or request.url.path == "/health":
         return await call_next(request)
 
     given = ""
@@ -150,6 +151,13 @@ def network_state() -> str:
     except Exception:
 
         return "Offline"
+
+
+@app.get("/health")
+def health():
+    """Liveness probe for the host (no login, no data)."""
+
+    return {"status": "ok"}
 
 
 @app.get("/")

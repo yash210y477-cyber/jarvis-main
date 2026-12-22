@@ -7,7 +7,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /
+    healthCheckPath: /health
     envVars:
       # Browser login prompt password. Pick a long random value.
       - key: JARVIS_PASSWORD

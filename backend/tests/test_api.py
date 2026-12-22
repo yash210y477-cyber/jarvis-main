@@ -25,6 +25,9 @@ def test_password_guard_asks_for_login_when_password_is_set(monkeypatch):
 
     assert client.get("/", headers={"Authorization": "Basic bad"}).status_code == 401
 
+    # The host health check stays open.
+    assert client.get("/health").status_code == 200
+
     ok = client.get("/", auth=("jarvis", "open-sesame"))
 
     assert ok.status_code == 200
