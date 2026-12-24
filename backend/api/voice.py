@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from config.caller import caller_name
 from config.settings import settings
 from controllers.command_controller import CommandController
 from remote.device_bridge import BRIDGE, call_on_device
@@ -11,7 +12,15 @@ router = APIRouter()
 voice = VoiceEngine()
 command = CommandController()
 
-SAMPLE = "Hello Yash. I'm Jarvis, your personal assistant. This is how I sound."
+SAMPLE = "Hello{who}. I'm Jarvis, your personal assistant. This is how I sound."
+
+
+def sample_line() -> str:
+    """Preview line that uses the name the user logged in with."""
+
+    name = caller_name()
+
+    return SAMPLE.format(who=f" {name}" if name else "")
 
 DEFAULT = {
     "id": "default",
@@ -88,7 +97,7 @@ def preview_voice(data: dict):
     if wanted not in allowed:
         return {"success": False, "error": "That voice is not one of the six options."}
 
-    text = (data.get("text") or SAMPLE).strip()
+    text = (data.get("text") or sample_line()).strip()
 
     if BRIDGE.online():
         return call_on_device("preview", timeout=30, voice=wanted, text=text)

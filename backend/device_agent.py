@@ -33,7 +33,7 @@ import websockets
 from config.settings import settings
 
 
-SAMPLE = "Hello Yash. I'm Jarvis, your personal assistant. This is how I sound."
+SAMPLE = "Hello. I'm Jarvis, your personal assistant. This is how I sound."
 
 SERVER_HTTP = ""
 PASSWORD = ""

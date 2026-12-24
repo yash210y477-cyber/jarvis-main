@@ -272,6 +272,54 @@ def test_pc_tools_run_on_the_connected_device(monkeypatch):
     assert "device agent failed" in failed["error"].lower()
 
 
+def test_login_username_becomes_the_name_jarvis_greets(monkeypatch):
+
+    before = app_module.brain.memory.get_profile().get("name") or ""
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    try:
+
+        # Logging in with a name updates the profile and the greeting.
+        assert client.get("/", auth=("Rahul", "open-sesame")).status_code == 200
+
+        assert app_module.brain.memory.get_profile().get("name") == "Rahul"
+
+        reply = client.post(
+            "/chat",
+            json={"message": "hello"},
+            auth=("Rahul", "open-sesame"),
+        ).json()
+
+        assert "Rahul" in reply["response"]
+
+        # The voice preview sample uses the same login name.
+        from api import voice as voice_api
+
+        spoken = []
+
+        def fake_call(op, timeout=30, **payload):
+            spoken.append(payload.get("text", ""))
+            return {"ok": True, "result": {"success": True}}
+
+        monkeypatch.setattr(voice_api.BRIDGE, "online", lambda: True)
+        monkeypatch.setattr(voice_api.BRIDGE, "call", fake_call)
+
+        preview = client.post(
+            "/voice/preview",
+            json={"voice": "default"},
+            auth=("Rahul", "open-sesame"),
+        )
+
+        assert preview.status_code == 200
+        assert "Rahul" in spoken[0]
+        assert "Yash" not in spoken[0]
+
+    finally:
+
+        app_module.brain.memory.remember("name", before)
+
+
 def test_voice_say_tells_the_page_when_no_pc_is_connected(monkeypatch):
 
     from remote.device_bridge import BRIDGE

@@ -21,6 +21,7 @@ from brain.brain import Brain
 from api.files import router as files_router
 from api.preferences import router as preferences_router
 from api.voice import router as voice_router
+from config.caller import set_caller
 from config.security import check_request, is_same_origin
 from config.settings import settings
 from remote.device_bridge import BRIDGE, call_on_device
@@ -67,12 +68,14 @@ async def password_guard(request, call_next):
         return await call_next(request)
 
     given = ""
+    user = ""
 
     header = request.headers.get("authorization", "")
 
     if header.lower().startswith("basic "):
         try:
-            given = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8").split(":", 1)[-1]
+            raw = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8")
+            user, _, given = raw.partition(":")
         except Exception:
             given = ""
 
@@ -82,6 +85,18 @@ async def password_guard(request, call_next):
             content={"success": False, "error": "Login required."},
             headers={"WWW-Authenticate": 'Basic realm="JARVIS"'},
         )
+
+    # The name typed in the login popup is the name JARVIS greets.
+    user = user.strip()
+
+    set_caller(user)
+
+    if user:
+        try:
+            if brain.memory.get_profile().get("name") != user:
+                brain.memory.remember("name", user)
+        except Exception:
+            pass
 
     return await call_next(request)
 

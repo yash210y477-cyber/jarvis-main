@@ -195,9 +195,11 @@ def local_reply(text: str, memory=None) -> str:
     if not lowered:
         return ""
 
-    name = ""
+    from config.caller import caller_name
 
-    if memory is not None:
+    name = caller_name()
+
+    if not name and memory is not None:
         try:
             name = (memory.get_profile() or {}).get("name") or ""
         except Exception:
