@@ -604,3 +604,39 @@ def test_close_app_reports_a_missing_app_as_not_running(monkeypatch):
 
     assert closed is False
     assert "not running" in message.lower()
+
+
+def test_close_store_app_uses_its_window_not_its_name(monkeypatch):
+    """Calculator runs as CalculatorApp.exe, so taskkill calc.exe always failed."""
+
+    from tools import launcher, windows
+
+    opened = [True]
+    posted = []
+
+    class FakeUser32:
+        def PostMessageW(self, hwnd, message, wparam, lparam):
+            posted.append((hwnd, message))
+            opened[0] = False
+            return 1
+
+        def IsWindow(self, hwnd):
+            return 1 if opened[0] else 0
+
+    monkeypatch.setattr(windows, "user32", FakeUser32())
+    monkeypatch.setattr(
+        windows,
+        "_windows",
+        lambda: [
+            {"handle": 7, "title": "Calculator"},
+            {"handle": 8, "title": "Calculator - Google Chrome"},
+        ],
+    )
+    monkeypatch.setattr(windows, "_is_own_process", lambda hwnd: False)
+    monkeypatch.setattr(launcher.WindowsLauncher, "find_start_app", lambda self, app: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")
+
+    closed, message = launcher.WindowsLauncher().close("calculator")
+
+    assert closed is True
+    assert "closed" in message.lower()
+    assert posted == [(7, windows.WM_CLOSE)]

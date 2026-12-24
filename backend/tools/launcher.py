@@ -355,9 +355,103 @@ class WindowsLauncher:
 
             return False, str(error)
 
+    def _close_packaged_window(self, app):
+        """Close a Store app through its window.
+
+        A Store app process does not carry the app name (Calculator runs as
+        CalculatorApp.exe), so taskkill by the app name always said "not
+        running". Closing the window first, then its process, works for all
+        packaged apps.
+        """
+
+        if windows.user32 is None:
+            return None
+
+        import ctypes
+        import time as _time
+
+        hints = self.window_hints(app)
+
+        window = None
+
+        for item in windows._windows():
+
+            title = item["title"].strip().lower()
+
+            if title in hints or any(
+                title.startswith(hint + " ") or title.startswith(hint + " -")
+                for hint in hints
+            ):
+                window = item
+                break
+
+        if not window:
+            return None
+
+        if windows._is_own_process(window["handle"]):
+            return None
+
+        if window["title"].lower() in windows._own_window_titles():
+            return None
+
+        handle = window["handle"]
+
+        windows.user32.PostMessageW(handle, windows.WM_CLOSE, 0, 0)
+
+        for _ in range(20):
+
+            _time.sleep(0.15)
+
+            if not windows.user32.IsWindow(handle):
+                return True, f"{app} closed successfully."
+
+        # Still open: end the process that owns the window.
+        pid = ctypes.c_ulong()
+
+        windows.user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+
+        if not pid.value:
+            return None
+
+        try:
+
+            result = subprocess.run(
+                ["taskkill", "/F", "/PID", str(pid.value)],
+                capture_output=True,
+                text=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+
+        except Exception as error:
+
+            return False, str(error)
+
+        if result.returncode == 0:
+            return True, f"{app} closed successfully."
+
+        detail = (result.stderr or result.stdout or "").strip()
+
+        if "access is denied" in detail.lower():
+            return False, (
+                f"{app} is running but Windows refused to close it (access denied). "
+                "Try closing it yourself or run JARVIS as administrator."
+            )
+
+        return False, f"{app} could not be closed: {detail}" if detail else None
+
     def close(self, app):
 
         app = self.normalize(app)
+
+        app_id = self.find_start_app(app)
+
+        # Packaged (Store) apps: AppIDs look like Name_Publisher!App.
+        if app_id and "_" in app_id and "!" in app_id:
+
+            closed = self._close_packaged_window(app)
+
+            if closed is not None:
+                return closed
 
         path = self.find_application(app)
 
