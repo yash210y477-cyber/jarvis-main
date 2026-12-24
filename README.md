@@ -172,10 +172,26 @@ the free plan.
 
 The server image uses `backend/requirements-server.txt` (no voice, no local
 embeddings, no Windows packages). Chat, providers, memory, reminders, files
-and pure-Python tools work. Windows-only parts (desktop apps, screen, mic,
-TTS, Telegram calls) answer with a friendly message. The free plan sleeps
-after 15 minutes without traffic, and its disk is temporary: data in
-`backend/data` resets on restart.
+and pure-Python tools work. The free plan sleeps after 15 minutes without
+traffic, and its disk is temporary: data in `backend/data` resets on restart.
+
+### Control your own PC from the public URL
+
+Start the device agent on the computer JARVIS should control (Windows for app,
+screen, sound and microphone actions):
+
+```bat
+cd backend
+.\.venv\Scripts\python.exe device_agent.py --server https://<your-service>.onrender.com --password <JARVIS_PASSWORD>
+```
+
+Keep that window open. The agent connects out to the server, so no router
+port is needed. While it is connected, the public page runs these on your PC:
+open/close apps, volume, screenshots, screen reading, the speaker (voice
+replies and preview), push-to-talk (Ctrl+Alt), notifications and Telegram
+calls. Check `GET /device/status`: `{"success": true, "online": true}`.
+Without the agent, chat and memory still work and the page falls back to the
+browser voice.
 
 ## Deploy (frontend)
 

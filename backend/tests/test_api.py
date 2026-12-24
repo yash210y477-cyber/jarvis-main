@@ -207,3 +207,88 @@ def test_voice_websocket_rejects_foreign_origin():
             websocket.receive_text()
 
     assert error.value.code == 1008
+
+
+def test_device_agent_needs_the_password_and_marks_the_pc_online(monkeypatch):
+
+    from remote.device_bridge import BRIDGE
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    with pytest.raises(WebSocketDisconnect) as error:
+
+        with client.websocket_connect("/device/ws?password=wrong") as websocket:
+
+            websocket.receive_json()
+
+    assert error.value.code == 1008
+    assert BRIDGE.online() is False
+
+    with client.websocket_connect("/device/ws?password=open-sesame") as websocket:
+
+        assert websocket.receive_json() == {"status": "ready"}
+
+        status = client.get("/device/status", auth=("jarvis", "open-sesame")).json()
+
+        assert status["online"] is True
+
+    assert BRIDGE.online() is False
+
+
+def test_pc_tools_run_on_the_connected_device(monkeypatch):
+
+    from remote.device_bridge import BRIDGE, device_tool
+    from tools import builtin
+
+    assert device_tool("open_app") is True
+
+    # Web search and reminders need the server's keys and data.
+    assert device_tool("search_web") is False
+
+    sent = []
+
+    def fake_call(op, timeout=30, **payload):
+
+        sent.append((op, payload))
+
+        if payload.get("tool") == "get_volume" and len(sent) == 1:
+
+            return {"ok": True, "result": {"success": True, "volume": 10}}
+
+        return {"ok": False, "error": "The device agent failed."}
+
+    monkeypatch.setattr(BRIDGE, "online", lambda: True)
+    monkeypatch.setattr(BRIDGE, "call", fake_call)
+
+    result = builtin.EXECUTOR.execute("get_volume")
+
+    assert result["success"] is True
+    assert result["result"] == {"success": True, "volume": 10}
+    assert sent[0][1]["tool"] == "get_volume"
+
+    failed = builtin.EXECUTOR.execute("get_volume")
+
+    assert failed["success"] is False
+    assert "device agent failed" in failed["error"].lower()
+
+
+def test_voice_say_tells_the_page_when_no_pc_is_connected(monkeypatch):
+
+    from remote.device_bridge import BRIDGE
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+    monkeypatch.setattr(BRIDGE, "online", lambda: False)
+
+    response = client.post(
+        "/voice/say",
+        json={"text": "hello"},
+        auth=("jarvis", "open-sesame"),
+    )
+
+    assert response.status_code == 503
+
+    # Stop never blows up any more (it called a method that did not exist).
+    assert client.post(
+        "/voice/stop",
+        auth=("jarvis", "open-sesame"),
+    ).status_code == 200

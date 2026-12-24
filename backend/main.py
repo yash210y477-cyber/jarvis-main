@@ -1,5 +1,7 @@
+import asyncio
 import base64
 import hmac
+import json
 import platform
 import socket
 import subprocess
@@ -21,6 +23,7 @@ from api.preferences import router as preferences_router
 from api.voice import router as voice_router
 from config.security import check_request, is_same_origin
 from config.settings import settings
+from remote.device_bridge import BRIDGE, call_on_device
 
 app = FastAPI(
     title="JARVIS AI",
@@ -160,6 +163,13 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/device/status")
+def device_status():
+    """Whether the user's own PC is connected to run local actions."""
+
+    return {"success": True, **BRIDGE.info()}
+
+
 @app.get("/")
 def home():
     index = WEB_DIR / "index.html"
@@ -293,6 +303,14 @@ def chat(data: dict):
 def stats():
     """Dashboard stats for the Mina frontend: {cpu, memory, storage}."""
     try:
+        if BRIDGE.online():
+            result = call_on_device("stats", timeout=10)
+            if result.get("success") and "cpu" in result:
+                return {
+                    "cpu": int(result.get("cpu", 0)),
+                    "memory": int(result.get("memory", 0)),
+                    "storage": int(result.get("storage", 0)),
+                }
         return system_stats()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -324,6 +342,11 @@ def download_image(name: str):
 @app.get("/system-info")
 def get_system_info():
     try:
+        if BRIDGE.online():
+            result = call_on_device("system_info", timeout=10)
+            if result.get("success"):
+                return result
+
         hostname = socket.gethostname()
 
         try:
@@ -374,12 +397,37 @@ def open_application(app_name: str) -> str:
 def launch(data: dict):
     """Body: {app: "chrome"} -> {reply: "Opening chrome."}"""
     name = data.get("app", "")
+
+    if BRIDGE.online():
+        result = call_on_device(
+            "tool", timeout=30, tool="open_app", args={"app_name": name}
+        )
+        if result.get("success"):
+            return {
+                "reply": result.get("message") or f"Opening {name}.",
+                "success": True,
+                "app": name,
+            }
+        return {
+            "reply": result.get("error") or f"Could not open {name}.",
+            "success": False,
+            "app": name,
+        }
+
     message = open_application(name)
     return {"reply": message, "success": True, "app": name}
 
 
 @app.post("/open-app/{app_name}")
 def open_app(app_name: str):
+    if BRIDGE.online():
+        result = call_on_device(
+            "tool", timeout=30, tool="open_app", args={"app_name": app_name}
+        )
+        return {
+            "success": bool(result.get("success")),
+            "message": result.get("message") or result.get("error") or f"Opening {app_name}.",
+        }
     try:
         message = open_application(app_name)
         return {"success": True, "message": message}
@@ -558,9 +606,60 @@ async def voice_socket(websocket: WebSocket):
         return
 
 
-# -----------------------------
-# Proactive + remote
-# -----------------------------
+@app.websocket("/device/ws")
+async def device_socket(websocket: WebSocket):
+    """The PC agent connects here to run local actions for this server."""
+
+    password = settings.PASSWORD
+
+    given = (
+        websocket.query_params.get("password")
+        or websocket.headers.get("x-jarvis-password")
+        or ""
+    )
+
+    # Only a server with a login password accepts an agent.
+    if not password or not hmac.compare_digest(given, password):
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+
+    BRIDGE.attach(websocket, asyncio.get_running_loop())
+
+    await websocket.send_json({"status": "ready"})
+
+    try:
+
+        while True:
+
+            raw = await websocket.receive_text()
+
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+
+            if message.get("type") == "hello":
+                BRIDGE.identify({
+                    "name": message.get("name") or "PC",
+                    "platform": message.get("platform") or "",
+                })
+            elif "id" in message:
+                BRIDGE.resolve(message)
+
+    except WebSocketDisconnect:
+
+        return
+
+    except Exception:
+
+        return
+
+    finally:
+
+        BRIDGE.detach(websocket)
+
 
 
 @app.on_event("startup")
@@ -651,6 +750,9 @@ def stop_services():
 @app.post("/companion/start")
 def companion_start():
 
+    if BRIDGE.online():
+        return call_on_device("companion_start", timeout=30)
+
     from tools import companion
 
     companion.configure(handler=brain.chat, speaker=_voice_engine())
@@ -661,6 +763,9 @@ def companion_start():
 @app.post("/companion/stop")
 def companion_stop():
 
+    if BRIDGE.online():
+        return call_on_device("companion_stop", timeout=15)
+
     from tools import companion
 
     return companion.stop()
@@ -668,6 +773,9 @@ def companion_stop():
 
 @app.get("/companion/status")
 def companion_status():
+
+    if BRIDGE.online():
+        return call_on_device("companion_status", timeout=10)
 
     from tools import companion
 
@@ -677,6 +785,9 @@ def companion_status():
 @app.get("/companion/events")
 def companion_events():
 
+    if BRIDGE.online():
+        return call_on_device("companion_events", timeout=10)
+
     from tools import companion
 
     return companion.events()
@@ -685,9 +796,12 @@ def companion_events():
 @app.post("/screen/area")
 def screen_area_ask(data: dict = None):
 
-    from tools import screen_area
-
     question = ((data or {}).get("question") or "").strip()
+
+    if BRIDGE.online():
+        return call_on_device("screen_area", timeout=150, question=question)
+
+    from tools import screen_area
 
     return screen_area.ask_area(question)
 
@@ -695,13 +809,21 @@ def screen_area_ask(data: dict = None):
 @app.post("/card/show")
 def card_show(data: dict):
 
-    from tools import card
-
     text = (data.get("text") or "").strip()
 
     if not text:
-
         raise HTTPException(status_code=400, detail="text is required")
+
+    if BRIDGE.online():
+        return call_on_device(
+            "card",
+            timeout=30,
+            title=data.get("title") or "JARVIS",
+            text=text,
+            seconds=int(data.get("seconds") or 25),
+        )
+
+    from tools import card
 
     return card.show_card(
         title=data.get("title") or "JARVIS",
@@ -778,17 +900,25 @@ def briefing():
 
 @app.post("/notify")
 def send_notification(data: dict):
+
+    title = data.get("title") or "JARVIS"
+    message = data.get("message") or ""
+    app = data.get("app") or "JARVIS"
+
+    if BRIDGE.online():
+        return call_on_device("notify", timeout=30, title=title, message=message, app=app)
+
     from notify.toast import notify
 
-    return notify(
-        data.get("title") or "JARVIS",
-        data.get("message") or "",
-        data.get("app") or "JARVIS",
-    )
+    return notify(title, message, app)
 
 
 @app.post("/screen/watch/start")
 def screen_watch_start():
+
+    if BRIDGE.online():
+        return call_on_device("screen_watch", timeout=30, action="start")
+
     from tools import screen_watch
 
     return screen_watch.start()
@@ -796,6 +926,10 @@ def screen_watch_start():
 
 @app.post("/screen/watch/stop")
 def screen_watch_stop():
+
+    if BRIDGE.online():
+        return call_on_device("screen_watch", timeout=15, action="stop")
+
     from tools import screen_watch
 
     return screen_watch.stop()
@@ -803,6 +937,10 @@ def screen_watch_stop():
 
 @app.get("/screen/watch/status")
 def screen_watch_status():
+
+    if BRIDGE.online():
+        return call_on_device("screen_watch", timeout=10, action="status")
+
     from tools import screen_watch
 
     return screen_watch.status()
@@ -810,6 +948,10 @@ def screen_watch_status():
 
 @app.get("/screen/watch/events")
 def screen_watch_events(since: int = 0):
+
+    if BRIDGE.online():
+        return call_on_device("screen_watch", timeout=10, action="events", since=since)
+
     from tools import screen_watch
 
     return {"success": True, "events": screen_watch.events(since)}
@@ -830,6 +972,9 @@ def telegram_status():
 @app.get("/telegram-call/status")
 def telegram_call_status():
 
+    if BRIDGE.online():
+        return call_on_device("telegram_call_status", timeout=10)
+
     from remote.telegram_calls import CALL_BRIDGE
 
     return CALL_BRIDGE.status()
@@ -838,13 +983,17 @@ def telegram_call_status():
 @app.post("/telegram-call/login/start")
 async def telegram_call_login_start(data: dict):
 
-    from remote.telegram_user import start_login
-
     phone = (data.get("phone") or "").strip()
 
     if not phone:
-
         raise HTTPException(status_code=400, detail="phone is required")
+
+    if BRIDGE.online():
+        return await asyncio.to_thread(
+            call_on_device, "telegram_call_login_start", 90, phone=phone
+        )
+
+    from remote.telegram_user import start_login
 
     return await start_login(phone)
 
@@ -852,19 +1001,32 @@ async def telegram_call_login_start(data: dict):
 @app.post("/telegram-call/login/verify")
 async def telegram_call_login_verify(data: dict):
 
-    from remote.telegram_user import verify_login
-
     code = str(data.get("code") or "").strip()
 
     if not code:
-
         raise HTTPException(status_code=400, detail="code is required")
 
-    return await verify_login(code, (data.get("password") or "").strip())
+    password = (data.get("password") or "").strip()
+
+    if BRIDGE.online():
+        return await asyncio.to_thread(
+            call_on_device,
+            "telegram_call_login_verify",
+            90,
+            code=code,
+            password=password,
+        )
+
+    from remote.telegram_user import verify_login
+
+    return await verify_login(code, password)
 
 
 @app.post("/telegram-call/start")
 def telegram_call_start():
+
+    if BRIDGE.online():
+        return call_on_device("telegram_call_start", timeout=60)
 
     from remote.telegram_calls import CALL_BRIDGE
 
@@ -874,6 +1036,9 @@ def telegram_call_start():
 @app.post("/telegram-call/stop")
 def telegram_call_stop():
 
+    if BRIDGE.online():
+        return call_on_device("telegram_call_stop", timeout=20)
+
     from remote.telegram_calls import CALL_BRIDGE
 
     return CALL_BRIDGE.stop()
@@ -882,27 +1047,37 @@ def telegram_call_stop():
 @app.post("/telegram-call/answer")
 def telegram_call_answer(data: dict):
 
-    from remote.telegram_calls import CALL_BRIDGE
-
     chat_id = data.get("chat_id")
 
     if chat_id is None:
-
         raise HTTPException(status_code=400, detail="chat_id is required")
 
-    return CALL_BRIDGE.answer(chat_id, int(data.get("seconds") or 0))
+    seconds = int(data.get("seconds") or 0)
+
+    if BRIDGE.online():
+        return call_on_device(
+            "telegram_call_answer", timeout=30, chat_id=chat_id, seconds=seconds
+        )
+
+    from remote.telegram_calls import CALL_BRIDGE
+
+    return CALL_BRIDGE.answer(chat_id, seconds)
 
 
 @app.post("/telegram-call/say")
 def telegram_call_say(data: dict):
 
-    from remote.telegram_calls import CALL_BRIDGE
-
     text = (data.get("text") or "").strip()
 
     if not text:
-
         raise HTTPException(status_code=400, detail="text is required")
+
+    if BRIDGE.online():
+        return call_on_device(
+            "telegram_call_say", timeout=60, text=text, chat_id=data.get("chat_id")
+        )
+
+    from remote.telegram_calls import CALL_BRIDGE
 
     return CALL_BRIDGE.say(text, data.get("chat_id"))
 
@@ -910,13 +1085,15 @@ def telegram_call_say(data: dict):
 @app.post("/telegram-call/hangup")
 def telegram_call_hangup(data: dict):
 
-    from remote.telegram_calls import CALL_BRIDGE
-
     chat_id = data.get("chat_id")
 
     if chat_id is None:
-
         raise HTTPException(status_code=400, detail="chat_id is required")
+
+    if BRIDGE.online():
+        return call_on_device("telegram_call_hangup", timeout=30, chat_id=chat_id)
+
+    from remote.telegram_calls import CALL_BRIDGE
 
     return CALL_BRIDGE.hangup(chat_id)
 

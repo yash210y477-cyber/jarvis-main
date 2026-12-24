@@ -1,7 +1,9 @@
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from config.settings import settings
 from controllers.command_controller import CommandController
+from remote.device_bridge import BRIDGE, call_on_device
 from voice.engine import VoiceEngine
 
 router = APIRouter()
@@ -58,11 +60,20 @@ def set_voice(data: dict):
     allowed = {"default"} | {item["id"] for item in settings.VOICE_OPTIONS}
 
     if wanted not in allowed:
+
         return {
             "success": False,
             "error": "That voice is not one of the six options.",
             "voices": [item["id"] for item in settings.VOICE_OPTIONS],
         }
+
+    if BRIDGE.online():
+
+        result = call_on_device("set_voice", timeout=15, voice=wanted)
+
+        if not result.get("success"):
+
+            return result
 
     return {"success": True, "current": voice.tts.set_voice(wanted)}
 
@@ -78,6 +89,16 @@ def preview_voice(data: dict):
         return {"success": False, "error": "That voice is not one of the six options."}
 
     text = (data.get("text") or SAMPLE).strip()
+
+    if BRIDGE.online():
+        return call_on_device("preview", timeout=30, voice=wanted, text=text)
+
+    if settings.PASSWORD:
+        return {
+            "success": False,
+            "error": "Your PC is not connected. Start the device agent on your PC.",
+        }
+
     previous = voice.tts.voice
 
     try:
@@ -100,6 +121,21 @@ def say(data: dict):
     if not text:
         return {"success": False, "error": "Nothing to say."}
 
+    # On a public server the sound comes out of the user's own PC.
+    if BRIDGE.online():
+        return call_on_device("say", timeout=20, text=text[:1500])
+
+    # A public server with no agent cannot speak; tell the page so it can use
+    # the browser voice on the user's computer instead.
+    if settings.PASSWORD:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "success": False,
+                "error": "Your PC is not connected. Start the device agent on your PC.",
+            },
+        )
+
     try:
         voice.tts.speak(text[:1500])
     except Exception as error:
@@ -112,6 +148,12 @@ def say(data: dict):
 def stop_speaking():
     """Stop whatever is being said right now."""
 
-    voice.tts.stop_speaking()
+    if BRIDGE.online():
+        call_on_device("stop", timeout=10)
+
+    try:
+        voice.tts.stop()
+    except Exception:
+        pass
 
     return {"success": True}
