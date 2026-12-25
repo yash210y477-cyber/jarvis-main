@@ -165,8 +165,11 @@ function OnlineControls() {
     setBusy(true); setMsg('Testing key...'); setErr(null);
     try {
       const found = await listModels(provider, useKey);
+      // Save only after the key works, so a wrong key never replaces a good one.
+      saveKey(provider, useKey, remember);
+      setKey(useKey);
       setModels(found);
-      setMsg(`Key works. ${found.length} model(s) loaded${found.some((m) => m.free) ? ' (free models marked with verified price 0)' : ''}.`);
+      setMsg(`Key works. ${found.length} model(s) loaded${found.some((m) => m.free) ? ' (free models marked with verified price 0)' : ''}. ` + (remember ? 'Key saved on this device.' : 'Key saved for this session only.'));
       if (!found.some((m) => m.id === onlineModel)) chooseOnlineModel(found[0]?.id || '');
     } catch (e: any) {
       const error = e instanceof AIError ? e : new AIError(String(e?.message || e || 'Test failed.'));
@@ -188,7 +191,6 @@ function OnlineControls() {
   const onTest = () => {
     const clean = key.trim();
     if (!clean) { setErr({ message: 'Paste your API key first.', hint: `Open ${info.keyUrl} to get one.` }); return; }
-    saveKey(provider, clean, remember);
     void runTest(clean);
   };
 
