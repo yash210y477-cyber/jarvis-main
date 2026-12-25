@@ -1,34 +1,28 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Run a task on a slow interval, and only while the tab is visible.
+ * Run a task once on mount, and again when the tab becomes visible or focused.
  *
- * The backend does real work for every call (SQLite reads, psutil sampling), so
- * a hidden tab must not keep knocking. The first load always runs, otherwise a
- * panel opened in a background tab would sit empty until it is focused; coming
- * back to the tab refreshes at once.
+ * There is no timer: the old 15s/20s polling loops kept the server busy for no
+ * reason. The panels now load once and refresh when the user comes back.
  */
-export function usePolling(task: () => void | Promise<void>, intervalMs: number) {
+export function usePolling(task: () => void | Promise<void>, _intervalMs?: number) {
   const latest = useRef(task);
   latest.current = task;
 
   useEffect(() => {
-    // Always show something: the panel may be opened in a background tab.
     void latest.current();
 
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void latest.current();
-    }, intervalMs);
-
-    const onVisibility = () => {
+    const onVisible = () => {
       if (!document.hidden) void latest.current();
     };
 
-    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
 
     return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
-  }, [intervalMs]);
+  }, []);
 }

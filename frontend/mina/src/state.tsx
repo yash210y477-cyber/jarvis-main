@@ -1,73 +1,140 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { MODELS } from './config';
-import { askJarvis, getMe, getModels, logoutJarvis, plainText, say, stopSpeaking } from './lib/jarvis';
+import {
+  askJarvis, appendChat, getMe, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
+} from './lib/jarvis';
+import {
+  AIError, loadKey, providerInfo, streamLocal, streamOnline, type ChatTurn, type ProviderId, type Source,
+} from './lib/ai';
 
-export type Msg = { role: 'user' | 'jarvis'; text: string; provider?: string; model?: string };
+export type Msg = {
+  role: 'user' | 'jarvis';
+  text: string;
+  provider?: string;
+  model?: string;
+  error?: boolean;
+  streaming?: boolean;
+  seconds?: number;
+  firstWord?: number;
+};
 export type Status = 'idle' | 'listening' | 'thinking' | 'speaking';
+
 type Ctx = {
-  messages: Msg[]; status: Status; model: string; setModel: (m: string) => void; mode: string; setMode: (m: string) => void;
+  messages: Msg[]; status: Status; model: string; mode: string; setMode: (m: string) => void;
   voiceReplies: boolean; setVoiceReplies: (v: boolean) => void;
-  userName: string; models: string[]; authed: boolean; logout: () => void;
+  userName: string; authed: boolean; owner: boolean; logout: () => void;
+  source: Source | null; chooseSource: (s: Source) => void;
+  localModel: string; chooseLocalModel: (m: string) => void;
+  provider: ProviderId; chooseProvider: (p: ProviderId) => void;
+  onlineModel: string; chooseOnlineModel: (m: string) => void;
+  streaming: boolean; stop: () => void;
   send: (t: string) => Promise<void>; toggleMic: () => void; jarvisSays: (t: string) => void;
+  serverNote: string; retryServer: () => void;
 };
 const C = createContext<Ctx>(null as unknown as Ctx);
 export const useJarvis = () => useContext(C);
 
+const SYSTEM = [
+  'You are JARVIS, a helpful personal AI assistant.',
+  'Answer accurately. If you do not know something, say so.',
+  'Reply in the same language the user writes in: English, Hindi or Hinglish.',
+  'Keep answers clear and concise. Use Markdown.',
+].join(' ');
+
+const readStore = (key: string, fallback: string) => {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+};
+const writeStore = (key: string, value: string) => {
+  try { localStorage.setItem(key, value); } catch { /* storage blocked */ }
+};
+
 export function JarvisProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [status, setStatus] = useState<Status>('idle');
-  const [model, setModel] = useState('auto');
   const [mode, setMode] = useState('Assistant');
   const [voiceReplies, setVoiceReplies] = useState(true);
   const [userName, setUserName] = useState('');
-  const [models, setModels] = useState<string[]>(MODELS);
   const [authed, setAuthed] = useState(false);
-  const rec = useRef<any>(null);
-  const wantMic = useRef(false); // the mic stays on until the button is pressed again
-  const busy = useRef(false); // JARVIS is thinking or speaking
-  const sending = useRef(false); // one question at a time; a double click sends once
-  const restart = useRef(0);
+  const [owner, setOwner] = useState(false);
+  const [serverNote, setServerNote] = useState('');
+  // The user chooses the AI source; nothing switches it but a click.
+  const [source, setSource] = useState<Source | null>(() => {
+    const saved = readStore('jarvis_source', '');
+    return saved === 'local' || saved === 'online' ? saved : null;
+  });
+  const [localModel, setLocalModel] = useState(() => readStore('jarvis_local_model', ''));
+  const [provider, setProvider] = useState<ProviderId>(() => {
+    const saved = readStore('jarvis_provider', 'groq');
+    return saved === 'gemini' || saved === 'groq' || saved === 'openrouter' ? saved : 'groq';
+  });
+  const [modelFor, setModelFor] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem('jarvis_models') || '{}') || {}; } catch { return {}; }
+  });
+  const [streaming, setStreaming] = useState(false);
 
-  // Who is logged in: the greeting and the header show this name.
+  const rec = useRef<any>(null);
+  const wantMic = useRef(false);
+  const busy = useRef(false); // thinking, streaming or speaking
+  const sending = useRef(false);
+  const restart = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const turns = useRef<ChatTurn[]>([]);
+
+  // ---------------------------------------------------------
+  // Who is logged in + is the server awake
+  // ---------------------------------------------------------
+  const loadSession = async () => {
+    setServerNote('');
+    const awake = await pingServer();
+    if (!awake) {
+      setServerNote(
+        'JARVIS server is waking up or unreachable. Free Render services sleep after 15 minutes idle, so the first load can take 30-60 seconds. Press "Retry", or open the site URL once to wake it. Fix: use a paid instance or a keep-alive ping.',
+      );
+      return;
+    }
+    const me = await getMe();
+    if (!me) return;
+    const name = me.name || me.username || '';
+    setUserName(name);
+    setAuthed(!!me.authed);
+    setOwner(!!me.owner);
+    setServerVoice(!me.authed || !!me.owner);
+    setMessages((current) => (current.length ? current : [
+      { role: 'jarvis', text: `Hello${name ? ` ${name}` : ''} 👋` },
+      { role: 'jarvis', text: 'Choose Local (Ollama) or Online (my API key), then ask me anything.' },
+    ]));
+  };
+
   useEffect(() => {
-    let alive = true;
-    getMe().then((me) => {
-      if (!alive) return;
-      const name = me?.name || me?.username || '';
-      setUserName(name);
-      setAuthed(!!me?.authed);
-      setMessages((current) => (current.length ? current : [
-        { role: 'jarvis', text: `Hello${name ? ` ${name}` : ''} 👋` },
-        { role: 'jarvis', text: "I'm JARVIS. How may I assist you today?" },
-      ]));
-    });
-    getModels().then((list) => { if (alive && list && list.length) setModels(list); });
-    return () => { alive = false; };
+    void loadSession();
+    const onOnline = () => { void loadSession(); };
+    window.addEventListener('online', onOnline);
+    return () => { window.removeEventListener('online', onOnline); abortRef.current?.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ---------------------------------------------------------
+  // Microphone (unchanged)
+  // ---------------------------------------------------------
   const engine = () => {
     const w = window as any;
     return w.SpeechRecognition || w.webkitSpeechRecognition;
   };
-
   function stopRecognition() {
     const current = rec.current;
     rec.current = null;
     try { current?.stop(); } catch { /* already closed */ }
   }
-
   function scheduleRestart() {
     window.clearTimeout(restart.current);
     restart.current = window.setTimeout(() => {
       if (wantMic.current && !busy.current && !rec.current) startListening();
     }, 400);
   }
-
   function startListening() {
     const SR = engine();
     if (!SR) {
       wantMic.current = false;
-      jarvisSays('Voice input is not supported in this browser. Please use Chrome.');
+      jarvisSays('Voice input is not supported in this browser. Use Chrome.');
       return;
     }
     if (rec.current) return;
@@ -83,7 +150,6 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         if (e.results[i].isFinal) final += e.results[i][0].transcript;
       }
       if (!final.trim()) return;
-      // Stop listening the moment a request is clear, so JARVIS never hears itself.
       busy.current = true;
       stopRecognition();
       void send(final);
@@ -91,68 +157,221 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     r.onerror = (e: any) => {
       if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
         wantMic.current = false;
-        jarvisSays('Microphone permission is blocked. Allow it in Chrome, then press the mic again.');
+        jarvisSays('Microphone permission is blocked. Allow it in the browser, then press the mic again.');
       }
     };
     r.onend = () => {
       rec.current = null;
       setStatus((s) => (s === 'listening' ? 'idle' : s));
-      // Chrome ends the session on its own after a pause; start over.
       if (wantMic.current && !busy.current) scheduleRestart();
     };
     rec.current = r;
     try { r.start(); } catch { rec.current = null; }
   }
 
+  // ---------------------------------------------------------
+  // Speech
+  // ---------------------------------------------------------
   const speak = (text: string, voice = voiceReplies) => {
-    setStatus('idle');
+    setStatus((s) => (s === 'thinking' ? s : 'idle'));
     say(text, voice, (on) => {
-      setStatus(on ? 'speaking' : 'idle');
+      setStatus((s) => (on ? 'speaking' : s === 'speaking' ? 'idle' : s));
       if (on) return;
       busy.current = false;
-      if (wantMic.current) scheduleRestart();
+      if (wantMic.current && !sending.current) scheduleRestart();
     });
   };
-
   const jarvisSays = (text: string) => { setMessages((m) => [...m, { role: 'jarvis', text }]); speak(text); };
+
+  // ---------------------------------------------------------
+  // Choices (only a click changes them)
+  // ---------------------------------------------------------
+  const chooseSource = (s: Source) => { setSource(s); writeStore('jarvis_source', s); };
+  const chooseLocalModel = (m: string) => { setLocalModel(m); writeStore('jarvis_local_model', m); };
+  const chooseProvider = (p: ProviderId) => { setProvider(p); writeStore('jarvis_provider', p); };
+  const chooseOnlineModel = (m: string) => {
+    setModelFor((prev) => {
+      const next = { ...prev, [provider]: m };
+      writeStore('jarvis_models', JSON.stringify(next));
+      return next;
+    });
+  };
+  const onlineModel = modelFor[provider] ?? '';
+
+  const modelLabel = source === 'local'
+    ? `local${localModel ? ` · ${localModel}` : ''}`
+    : source === 'online'
+      ? `${providerInfo(provider).name}${onlineModel ? ` · ${onlineModel.split('/').pop()}` : ''}`
+      : 'no AI yet';
+
+  // ---------------------------------------------------------
+  // Stop: cancels the stream and the voice at once
+  // ---------------------------------------------------------
+  const stop = () => {
+    abortRef.current?.abort();
+    stopSpeaking();
+  };
+
+  // ---------------------------------------------------------
+  // Send
+  // ---------------------------------------------------------
+  const setLast = (patch: Partial<Msg>) => {
+    setMessages((m) => {
+      const copy = [...m];
+      const last = copy[copy.length - 1];
+      if (!last || last.role !== 'jarvis') return copy;
+      copy[copy.length - 1] = { ...last, ...patch };
+      return copy;
+    });
+  };
 
   const send = async (text: string) => {
     const t = text.trim();
     if (!t || sending.current) return;
+
+    if (!source) {
+      jarvisSays('First choose where your AI runs: "Local (Ollama)" or "Online (my API key)".');
+      return;
+    }
+    let providerId: ProviderId | null = null;
+    let key = '';
+    let modelId = localModel;
+    if (source === 'local') {
+      if (!localModel) { jarvisSays('Pick an Ollama model first, or press "Check connection" to load your local models.'); return; }
+    } else {
+      providerId = provider;
+      key = loadKey(provider).key;
+      if (!key) { jarvisSays(`Add your own ${providerInfo(provider).name} API key first. Online models stay off without your own key.`); return; }
+      modelId = onlineModel;
+      if (!modelId) { jarvisSays('Pick a model for this provider first, or press "Test key" to load the model list.'); return; }
+    }
+
+    const userTurn: ChatTurn = { role: 'user', content: t };
+    const history: ChatTurn[] = [...turns.current, userTurn].slice(-16);
     sending.current = true;
     busy.current = true;
-    setMessages((m) => [...m, { role: 'user', text: t }]); setStatus('thinking');
-    const reply = await askJarvis(t, mode, model).catch(() => ({ text: "I couldn't get a reply. Please try again.", provider: undefined, model: undefined }));
-    sending.current = false;
-    setMessages((m) => [...m, { role: 'jarvis', text: reply.text, provider: reply.provider, model: reply.model }]);
-    if (reply.text.includes('[ask]')) {
-      // A permission prompt is never spoken: the open mic would hear JARVIS
-      // saying "yes" and approve its own request.
+    setStreaming(true);
+    setStatus('thinking');
+    setMessages((m) => [
+      ...m,
+      { role: 'user', text: t },
+      { role: 'jarvis', text: '', streaming: true, model: modelId, provider: source === 'local' ? 'local' : providerId! },
+    ]);
+
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const started = performance.now();
+    let full = '';
+    let firstAt = 0;
+    let failure: AIError | null = null;
+    let stopped = false;
+
+    const onDelta = (piece: string) => {
+      if (!piece) return;
+      if (!firstAt) { firstAt = performance.now(); setStatus((s) => (s === 'thinking' ? 'idle' : s)); }
+      full += piece;
+      setLast({ text: full });
+    };
+
+    try {
+      if (source === 'local') {
+        await streamLocal({ model: modelId, messages: history, system: SYSTEM, onDelta, signal: ctrl.signal });
+      } else {
+        await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system: SYSTEM, onDelta, signal: ctrl.signal });
+      }
+    } catch (e: any) {
+      if (e?.name === 'AbortError') stopped = true;
+      else if (e instanceof AIError) failure = e;
+      else failure = new AIError('Something went wrong while getting the reply.', String(e?.message || e || '').slice(0, 160));
+    }
+
+    abortRef.current = null;
+    const ended = performance.now();
+
+    if (stopped) {
+      const kept = full.trim();
+      setLast({
+        text: kept ? `${kept} (stopped)` : '(stopped)',
+        streaming: false,
+        seconds: Number(((ended - started) / 1000).toFixed(1)),
+        firstWord: firstAt ? Number(((firstAt - started) / 1000).toFixed(1)) : undefined,
+      });
+      sending.current = false;
       busy.current = false;
+      setStreaming(false);
+      setStatus('idle');
+      if (kept) {
+        const keptTurn: ChatTurn = { role: 'assistant', content: kept };
+        turns.current = [...history, keptTurn].slice(-16);
+        void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: kept }]);
+      }
+      return;
+    }
+
+    if (failure) {
+      const note = failure.hint ? `${failure.message}\n${failure.hint}` : failure.message;
+      setLast({ text: note, streaming: false, error: true, seconds: Number(((ended - started) / 1000).toFixed(1)) });
+      sending.current = false;
+      busy.current = false;
+      setStreaming(false);
       setStatus('idle');
       if (wantMic.current) scheduleRestart();
       return;
     }
-    speak(plainText(reply.text));
+
+    if (!full.trim()) {
+      setLast({
+        text: 'The model sent an empty reply. Try again, or choose another model.',
+        streaming: false,
+        error: true,
+      });
+      sending.current = false;
+      busy.current = false;
+      setStreaming(false);
+      setStatus('idle');
+      return;
+    }
+
+    const seconds = Number(((ended - started) / 1000).toFixed(1));
+    const firstWord = firstAt ? Number(((firstAt - started) / 1000).toFixed(1)) : seconds;
+    setLast({ streaming: false, text: full, seconds, firstWord });
+    const replyTurn: ChatTurn = { role: 'assistant', content: full };
+    turns.current = [...history, replyTurn].slice(-16);
+    void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: full }]);
+    sending.current = false;
+    setStreaming(false);
+    setStatus('idle');
+    speak(plainText(full));
   };
 
   const toggleMic = () => {
     if (wantMic.current) {
-      // Manual off: nothing reopens the mic until it is pressed again.
       wantMic.current = false;
-      busy.current = false;
+      if (!sending.current) busy.current = false;
       window.clearTimeout(restart.current);
       stopRecognition();
       stopSpeaking();
       setStatus('idle');
       return;
     }
-    if (!engine()) return jarvisSays('Voice input is not supported in this browser. Please use Chrome.');
+    if (!engine()) return jarvisSays('Voice input is not supported in this browser. Use Chrome.');
+    if (streaming) return jarvisSays('Wait for the reply to finish, or press Stop, before using the mic.');
     wantMic.current = true;
     startListening();
   };
 
-  const logout = () => { void logoutJarvis(); };
+  const logout = () => { stop(); void logoutJarvis(); };
 
-  return <C.Provider value={{ messages, status, model, setModel, mode, setMode, voiceReplies, setVoiceReplies, userName, models, authed, logout, send, toggleMic, jarvisSays }}>{children}</C.Provider>;
+  return (
+    <C.Provider value={{
+      messages, status, model: modelLabel, mode, setMode,
+      voiceReplies, setVoiceReplies, userName, authed, owner, logout,
+      source, chooseSource, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
+      streaming, stop, send, toggleMic, jarvisSays, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },
+    }}>
+      {children}
+    </C.Provider>
+  );
 }
+
+export { askJarvis };

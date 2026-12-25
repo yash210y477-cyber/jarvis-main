@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Download, FileCode, Mic, Send, User } from 'lucide-react';
+import { Bot, Download, FileCode, Mic, Send, Square, User } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
-import { MODES } from '../config';
+import AIPanel from './AIPanel';
 import { fileHref, imageSrc, saveFile, saveImage } from '../lib/jarvis';
 
 const GRAD = 'linear-gradient(123deg, #1B120A 7%, #6B3F1D 37%, #A8651F 72%, #D9963A 100%)';
@@ -29,8 +29,6 @@ function parts(text: string): { text?: string; image?: string; file?: string; as
 
 function Picture({ url }: { url: string }) {
   const [note, setNote] = useState('');
-  // The whole URL decides where the picture lives; a remote picture saved by
-  // its file name alone asked the backend for a file it never had.
   const save = async () => { setNote('Saving…'); setNote(await saveImage(url)); };
   return (
     <div className="flex flex-col gap-2 my-1">
@@ -61,13 +59,13 @@ function FileCard({ path }: { path: string }) {
   );
 }
 
-// Every reply says which provider and model really answered it.
-function Who({ answered, model }: { answered: string; model?: string }) {
-  return (
-    <div className="mt-2 text-[10px] tracking-wide opacity-70">
-      via {answered}{model ? ` · ${model}` : ''}
-    </div>
-  );
+// Every reply says which model answered it, and how fast it was.
+function Who({ provider, model, seconds, firstWord }: { provider: string; model?: string; seconds?: number; firstWord?: number }) {
+  const label = provider === 'local' ? 'Ollama (local)' : provider;
+  const partsText = [`via ${label}`, model, seconds !== undefined ? `${seconds}s total` : '', firstWord !== undefined ? `first word ${firstWord}s` : '']
+    .filter(Boolean)
+    .join(' · ');
+  return <div className="mt-2 text-[10px] tracking-wide opacity-70">{partsText}</div>;
 }
 
 // A guarded action asks in plain words, and the answer is one click.
@@ -96,14 +94,14 @@ function Bubble({ text, onAnswer }: { text: string; onAnswer?: (text: string) =>
 }
 
 export default function Chat() {
-  const { messages, send, toggleMic, status, mode, setMode, model } = useJarvis();
+  const { messages, send, toggleMic, stop, status, streaming, model } = useJarvis();
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.parentElement?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [messages, status]);
-  const ask = status === 'thinking';
+  const busy = status === 'thinking' || streaming;
   const go = () => {
     // One question at a time: a double click or fast Enter sends once.
-    if (ask || !text.trim()) return;
+    if (busy || !text.trim()) return;
     void send(text);
     setText('');
   };
@@ -114,30 +112,43 @@ export default function Chat() {
         <div className="max-w-3xl mx-auto rounded-[32px] sm:rounded-[40px] overflow-hidden text-[#D7E2EA]" style={{ background: '#0C0C0C' }}>
           <div className="flex items-center justify-between gap-3 p-5 border-b border-[#D7E2EA]/20">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white" style={{ background: GRAD }}><Bot size={24} /></div>
-              <div><div className="font-bold uppercase tracking-widest text-xl">Jarvis</div><div className="text-xs uppercase tracking-widest opacity-80">{status === 'idle' ? 'AI Assistant Online' : status}</div></div>
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shrink-0" style={{ background: GRAD }}><Bot size={24} /></div>
+              <div>
+                <div className="font-bold uppercase tracking-widest text-xl">Jarvis</div>
+                <div className="text-xs uppercase tracking-widest opacity-80">
+                  {streaming ? 'Streaming…' : status === 'idle' ? 'AI Assistant Online' : status}
+                </div>
+              </div>
             </div>
-            <select aria-label="Chat mode" value={mode} onChange={(e) => setMode(e.target.value)} className="bg-transparent border border-[#D7E2EA]/40 rounded-full px-4 py-2 text-sm cursor-pointer">
-              {MODES.map((m) => <option key={m} className="bg-[#0C0C0C]">{m}</option>)}
-            </select>
+            <div className="text-[10px] uppercase tracking-widest opacity-70 border border-[#D7E2EA]/30 rounded-full px-3 py-1 max-w-[45%] truncate" title={model}>{model}</div>
           </div>
+
+          <AIPanel />
+
           <div role="log" aria-live="polite" aria-label="Chat messages" className="h-[380px] overflow-y-auto p-5 flex flex-col gap-3">
             {messages.map((m, i) => (
               <div key={i} className={`flex items-end gap-2 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
                 <div className="w-8 h-8 rounded-full border border-[#D7E2EA]/40 flex items-center justify-center shrink-0">{m.role === 'user' ? <User size={14} /> : <Bot size={14} />}</div>
-                <div className={`rounded-3xl px-5 py-3 max-w-[80%] font-light leading-relaxed ${m.role === 'user' ? 'text-white' : 'bg-[#D7E2EA]/10'}`} style={m.role === 'user' ? { background: GRAD } : undefined}>
-                  <Bubble text={m.text} onAnswer={m.role === 'user' ? undefined : send} />
-                  {m.role === 'jarvis' && m.provider && <Who answered={m.provider} model={m.model} />}
+                <div className={`rounded-3xl px-5 py-3 max-w-[80%] font-light leading-relaxed ${m.role === 'user' ? 'text-white' : 'bg-[#D7E2EA]/10'} ${m.error ? '!bg-red-500/15 border border-red-400/40' : ''}`} style={m.role === 'user' ? { background: GRAD } : undefined}>
+                  <Bubble text={m.text} onAnswer={m.role === 'user' ? undefined : (busy ? undefined : send)} />
+                  {m.streaming && <span className="inline-block w-2 h-4 ml-1 align-middle bg-[#D9963A] animate-pulse" aria-hidden="true" />}
+                  {m.role === 'jarvis' && m.provider && !m.streaming && !m.error && (
+                    <Who provider={m.provider} model={m.model} seconds={m.seconds} firstWord={m.firstWord} />
+                  )}
                 </div>
               </div>
             ))}
-            {status === 'thinking' && <div className="opacity-60 text-sm animate-pulse pl-10">Jarvis is thinking…</div>}
+            {status === 'thinking' && !streaming && <div className="opacity-60 text-sm animate-pulse pl-10">Jarvis is thinking…</div>}
             <div ref={end} />
           </div>
           <div className="flex items-center gap-3 p-4 border-t border-[#D7E2EA]/20">
             <input value={text} aria-label="Message Jarvis" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} placeholder="Message Jarvis..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/70" />
             <button onClick={toggleMic} aria-label="Microphone" aria-pressed={status === 'listening'} className={`w-12 h-12 rounded-full border-2 border-[#D7E2EA] flex items-center justify-center cursor-pointer bg-transparent text-[#D7E2EA] hover:bg-[#D7E2EA]/10 ${status === 'listening' ? 'animate-pulse' : ''}`}><Mic size={18} /></button>
-            <button onClick={go} aria-label="Send" disabled={ask || !text.trim()} className="w-12 h-12 rounded-full flex items-center justify-center text-white cursor-pointer border-0 disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: GRAD }}><Send size={18} /></button>
+            {streaming ? (
+              <button onClick={stop} aria-label="Stop generating" className="w-12 h-12 rounded-full flex items-center justify-center text-white cursor-pointer border-0 bg-red-600 hover:bg-red-500"><Square size={16} /></button>
+            ) : (
+              <button onClick={go} aria-label="Send" disabled={busy || !text.trim()} className="w-12 h-12 rounded-full flex items-center justify-center text-white cursor-pointer border-0 disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: GRAD }}><Send size={18} /></button>
+            )}
           </div>
         </div>
       </FadeIn>

@@ -94,6 +94,17 @@ async def password_guard(request, call_next):
     set_caller(user)
     set_user_scope(scope)
 
+    # Server AI keys belong to the main account. Other accounts answer with
+    # their own browser key (Online) or with Ollama on their own PC (Local).
+    if scope and path == "/chat":
+        return JSONResponse(
+            status_code=403,
+            content={
+                "success": False,
+                "error": "The server AI key is for the main account only. Choose Local (Ollama) or add your own API key in Chat.",
+            },
+        )
+
     # PC actions belong to the main account only.
     if scope and (
         path.startswith(MEMBER_BLOCKED_PREFIXES) or path in MEMBER_BLOCKED_PATHS
@@ -618,6 +629,56 @@ def chat_new(data: dict | None = None):
     return {"success": True, "id": chat_id, "date": _chat_when(__import__("time").time())}
 
 
+@app.post("/chats/append")
+def chat_append(data: dict):
+    """Save browser-side chat turns (Local or own-key Online) to this account.
+
+    The browser talks to Ollama or the user's provider directly, so the server
+    never sees the key or the model reply. This call only keeps the account's
+    own chat history and memory notes up to date.
+    """
+
+    messages = data.get("messages") or []
+
+    saved = 0
+
+    for item in messages[:20]:
+
+        if not isinstance(item, dict):
+            continue
+
+        role = str(item.get("role") or "").strip().lower()
+        text = str(item.get("text") or "").strip()
+
+        if not text:
+            continue
+
+        if role == "user":
+            brain.memory.add_user_message(text)
+            # "remember my city is Delhi" must still reach memory when the
+            # answer came from Ollama or the user's own API key.
+            try:
+                from brain import memory_intent
+
+                remembered = memory_intent.detect_remember(text)
+
+                if remembered:
+                    if "note" in remembered:
+                        brain.memory.add_note(remembered["note"])
+                    else:
+                        brain.memory.remember(remembered["field"], remembered["value"])
+            except Exception:
+                pass
+        elif role in ("assistant", "jarvis"):
+            brain.memory.add_assistant_message(text)
+        else:
+            continue
+
+        saved += 1
+
+    return {"success": True, "saved": saved}
+
+
 @app.delete("/chats/{chat_id}")
 def chat_delete(chat_id: int):
 
@@ -641,6 +702,17 @@ async def voice_socket(websocket: WebSocket):
     """Streaming voice channel: text in, JARVIS reply out."""
 
     await websocket.accept()
+
+    # This channel uses the server AI key, so it stays with the main account.
+    if settings.PASSWORD:
+
+        identity = identity_from_request(websocket)
+
+        if identity is None or identity[1]:
+
+            await websocket.close(code=1008)
+
+            return
 
     origin = (websocket.headers.get("origin") or "").rstrip("/")
 

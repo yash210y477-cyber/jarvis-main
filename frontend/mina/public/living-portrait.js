@@ -243,7 +243,7 @@
     // ---- input ----
     const toUv = (x, y) => { const r = canvas.getBoundingClientRect(); return [((x - r.left) / r.width - .5) * OVER + .5, ((y - r.top) / r.height - .5) * OVER + .5]; };
     const solid = (u, v) => alphaMap && u >= 0 && v >= 0 && u < 1 && v < 1 && alphaMap[((v * 128 | 0) * 128 + (u * 128 | 0)) * 4 + 3] > 40;
-    function wake(now) { lastInput = now; if (!awake) { awake = true; nextBlink = now + 1600; setEye('half', 90, now); setTimeout(() => awake && setEye('rest', 100, performance.now()), 110); } nextIdle = 30000 + Math.random() * 15000; }
+    function wake(now) { lastInput = now; if (!awake) { awake = true; nextBlink = now + 1600; setEye('half', 90, now); setTimeout(() => awake && setEye('rest', 100, performance.now()), 110); } nextIdle = 30000 + Math.random() * 15000; schedule(); }
 
     addEventListener('pointermove', e => {
       const now = performance.now();
@@ -295,16 +295,22 @@
     addEventListener('scroll', () => { const n = performance.now(); if (Math.abs(scrollY - lastScroll) > 2) { scrollUntil = n + 500; lastScroll = scrollY; } wake(n); }, {passive: true});
 
     let flyPos = [1.4, 0], visible = true;
-    new IntersectionObserver(es => { visible = es[0].isIntersecting; }, {threshold: 0}).observe(canvas);
+    new IntersectionObserver(es => { visible = es[0].isIntersecting; schedule(); }, {threshold: 0}).observe(canvas);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
     new ResizeObserver(() => { const r = Math.min(devicePixelRatio || 1, 2), b = canvas.getBoundingClientRect(); canvas.width = b.width * r; canvas.height = b.height * r; gl.viewport(0, 0, canvas.width, canvas.height); }).observe(canvas);
 
     window.__faceSpeak = on => { speaking = !!on; const n = performance.now(); wake(n); if (on) { endAct(); speechNext = 0; } };
 
     // ---- frame ----
+    // The loop pauses while the portrait is off screen or the tab is hidden,
+    // so the page uses no CPU while the user reads the chat or memory panels.
+    let rafId = 0;
+    function schedule() { if (!rafId) rafId = requestAnimationFrame(frame); }
     function frame(now) {
-      requestAnimationFrame(frame);
+      rafId = 0;
       const dt = Math.min(.04, (now - last) / 1000); last = now;
-      if (!ready || !visible) return;
+      if (!ready || !visible || document.hidden) return;
+      schedule();
       const f = r => 1 - Math.exp(-dt * r);
 
       speed *= Math.exp(-dt * 6); shake += ((speed > 1.5 ? 1 : 0) - shake) * f(speed > 1.5 ? 1.2 : .9);
@@ -397,7 +403,7 @@
       if (!base) return;
       upload('rest', base); hitMap(base);
       document.getElementById('faceFallback').style.visibility = 'hidden';
-      ready = true; tStart = performance.now(); requestAnimationFrame(frame);
+      ready = true; tStart = performance.now(); schedule();
       const take = async n => { const img = await load(n); if (img) upload(n, img); };
       await take('closed'); await take('half');
       const names = Object.keys(IDS).filter(n => !['rest', 'closed', 'half'].includes(n));

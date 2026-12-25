@@ -4,7 +4,7 @@ import { Brain, Trash2, Check } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
 
-import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, type ChatLine, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
+import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, type ChatLine, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
 
 const Head = ({ children }: { children: ReactNode }) => (
   <FadeIn><h2 className="hero-heading font-black uppercase leading-none tracking-tight text-center mb-10 sm:mb-14" style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>{children}</h2></FadeIn>
@@ -28,7 +28,7 @@ function Memory() {
     if (!m) { setOffline(true); return; }
     setOffline(false); setNotes(m.notes); setFacts(m.facts);
   };
-  usePolling(load, 20000);
+  usePolling(load);
 
   // Old conversations: the list is cheap, the messages load when opened.
   const open = async (id: number) => {
@@ -63,6 +63,7 @@ function Memory() {
       <div className={box}>
         <div className="flex gap-3 mb-4">
           <input value={t} aria-label="New memory note" onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Tell Jarvis something to remember, then press Enter..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/70" />
+          <button type="button" onClick={() => { void load(); }} className="rounded-full border-2 border-[#D7E2EA]/60 px-4 py-2 text-[11px] uppercase tracking-widest bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10">Refresh</button>
         </div>
 
         {offline && <p className="font-light opacity-70 mb-3">Backend not reachable — memory needs it running.</p>}
@@ -116,21 +117,35 @@ function Memory() {
 }
 
 function Models() {
-  const { model, setModel, models } = useJarvis();
+  const { model } = useJarvis();
   return (
     <div id="models" className="mb-24 sm:mb-32">
       <Head>Models</Head>
-      <div className={box + ' flex flex-wrap gap-3 justify-center'}>
-        {models.map((m) => (
-          <button key={m} onClick={() => setModel(m)} className={ghost + (model === m ? ' bg-[#D7E2EA]/20' : '')}>{model === m && <Check size={14} className="inline mr-2" />}{m}</button>
-        ))}
+      <div className={box + ' flex flex-col gap-3 text-center'}>
+        <p className="font-light"><Check size={14} className="inline mr-2" />Current: <b>{model}</b></p>
+        <p className="font-light opacity-75 text-sm leading-relaxed">
+          Pick <b>Local (Ollama)</b> to run a model on your own computer, or <b>Online (my API key)</b> to use your own
+          Gemini, Groq or OpenRouter key. Change it in the Chat section. JARVIS never switches on its own.
+        </p>
       </div>
     </div>
   );
 }
 
 function SettingsPanel() {
-  const { voiceReplies, setVoiceReplies } = useJarvis();
+  const { voiceReplies, setVoiceReplies, authed, owner } = useJarvis();
+  const [curPass, setCurPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [passNote, setPassNote] = useState('');
+  const [passBusy, setPassBusy] = useState(false);
+  const savePassword = async () => {
+    if (passBusy) return;
+    setPassBusy(true);
+    const d = await changePassword(curPass, newPass);
+    setPassBusy(false);
+    if (d?.success) { setCurPass(''); setNewPass(''); setPassNote('Password changed. Other devices are signed out.'); }
+    else setPassNote(d?.error || 'Could not change the password.');
+  };
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState('');
   const [inUse, setInUse] = useState('');
@@ -217,6 +232,17 @@ function SettingsPanel() {
             {inUse && <span className="text-[11px] normal-case tracking-normal opacity-60">In use: {label(inUse)}</span>}
             {note && <span className="text-[11px] normal-case tracking-normal opacity-70">{note}</span>}
           </label>
+        )}
+        {authed && !owner && (
+          <div className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base border-t border-[#D7E2EA]/15 pt-4">
+            Change password
+            <div className="flex flex-wrap gap-3 items-center">
+              <input type="password" autoComplete="current-password" value={curPass} onChange={(e) => setCurPass(e.target.value)} placeholder="Current password" aria-label="Current password" className="bg-[#D7E2EA]/10 rounded-full px-4 py-2 text-sm normal-case tracking-normal outline-none placeholder:text-[#D7E2EA]/60" />
+              <input type="password" autoComplete="new-password" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="New password (6+ characters)" aria-label="New password" className="bg-[#D7E2EA]/10 rounded-full px-4 py-2 text-sm normal-case tracking-normal outline-none placeholder:text-[#D7E2EA]/60" />
+              <button type="button" className={ghost} onClick={savePassword} disabled={passBusy || !curPass || !newPass}>Change password</button>
+            </div>
+            {passNote && <span className="text-[11px] normal-case tracking-normal opacity-75">{passNote}</span>}
+          </div>
         )}
       </div>
     </div>

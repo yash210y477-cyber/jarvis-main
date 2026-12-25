@@ -18,17 +18,17 @@ const apps: [string, string, LucideIcon, string][] = [
 ];
 
 export default function Dashboard() {
-  const { status, toggleMic, jarvisSays } = useJarvis();
-  const [stats, setStats] = useState<Stats>({ cpu: 41, memory: 87, storage: 34 });
+  const { status, toggleMic, jarvisSays, authed, owner } = useJarvis();
+  const [stats, setStats] = useState<Stats>({ cpu: 0, memory: 0, storage: 0 });
   const [demo, setDemo] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  // One load on mount and on tab focus; no timer polling.
   usePolling(async () => {
     const s = await getStats();
     if (s) { setStats(s); setDemo(false); }
-    else { setDemo(true); setStats((p) => ({ cpu: clamp(p.cpu + (Math.random() - .5) * 6), memory: clamp(p.memory + (Math.random() - .5) * 2), storage: p.storage })); }
-    setOnline(navigator.onLine);
-  }, 15000);
-  const clamp = (n: number) => Math.max(5, Math.min(99, Math.round(n)));
+    else { setDemo(true); setOnline(navigator.onLine); }
+  });
+  const memberOnly = authed && !owner;
   const rows: [string, string, number, LucideIcon][] = [
     ['CPU Usage', `${stats.cpu}%`, stats.cpu, Cpu], ['Memory', `${stats.memory}%`, stats.memory, MemoryStick],
     ['Storage', `${stats.storage}%`, stats.storage, HardDrive], ['Network', online ? 'Online' : 'Offline', online ? 100 : 0, Wifi],
@@ -42,16 +42,17 @@ export default function Dashboard() {
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-5">
           {apps.map(([name, sub, I, key], i) => (
             <FadeIn key={key} delay={i * 0.06}>
-              <button onClick={async () => jarvisSays(await launchApp(key))} className={`${card} w-full text-left bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10 transition-colors flex flex-col gap-4`}>
+              <button disabled={memberOnly} onClick={async () => jarvisSays(await launchApp(key))} className={`${card} w-full text-left bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10 transition-colors flex flex-col gap-4 disabled:opacity-40 disabled:cursor-not-allowed`}>
                 <Tile I={I} />
                 <div><div className="text-[#D7E2EA] font-semibold uppercase" style={{ fontSize: 'clamp(1rem, 2vw, 1.6rem)' }}>{name}</div>
-                  <div className="text-[#D7E2EA] font-light opacity-60" style={{ fontSize: 'clamp(0.8rem, 1.3vw, 1.05rem)' }}>{sub}</div></div>
+                  <div className="text-[#D7E2EA] font-light opacity-60" style={{ fontSize: 'clamp(0.8rem, 1.3vw, 1.2rem)' }}>{sub}</div></div>
               </button>
             </FadeIn>
           ))}
         </div>
+        {memberOnly && <p className="text-[#D7E2EA]/60 text-xs text-center uppercase tracking-widest">Opening apps and PC stats work only in the main account.</p>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-          {rows.map(([name, val, pct, I], i) => (
+          {!memberOnly && rows.map(([name, val, pct, I], i) => (
             <FadeIn key={name} delay={i * 0.06}>
               <div className={`${card} flex flex-col gap-4`}>
                 <div className="flex items-center gap-3"><Tile I={I} />
@@ -61,7 +62,7 @@ export default function Dashboard() {
             </FadeIn>
           ))}
         </div>
-        {demo && <p className="text-[#D7E2EA]/50 text-xs text-center uppercase tracking-widest">demo values — backend /stats not connected</p>}
+        {demo && !memberOnly && <p className="text-[#D7E2EA]/50 text-xs text-center uppercase tracking-widest">stats unavailable — backend /stats not connected</p>}
         <FadeIn>
           <div className={`${card} flex items-center justify-between gap-4`}>
             <div className="flex items-center gap-4">

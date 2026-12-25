@@ -84,15 +84,23 @@ def test_each_account_has_its_own_data(monkeypatch):
     assert first.post("/auth/register", json={"username": alice, "password": "secret123"}).status_code == 200
     assert second.post("/auth/register", json={"username": bob, "password": "secret123"}).status_code == 200
 
-    # Alice saves a note, a fact and a name through the profile.
+    # Alice saves a note, a fact and a name through the profile. Member chats
+    # run in the browser (local Ollama or their own key), so the server never
+    # uses the main account's key for them; the turns are saved through
+    # /chats/append instead.
     assert first.post("/memory", json={"text": "Alice likes tea"}).status_code == 200
-    reply = first.post("/chat", json={"message": "remember my city is Delhi"}).json()
-    assert reply["success"] is True
+    saved = first.post("/chats/append", json={
+        "messages": [
+            {"role": "user", "text": "remember my city is Delhi"},
+            {"role": "assistant", "text": "Got it."},
+        ]
+    })
+    assert saved.status_code == 200 and saved.json()["saved"] == 2
 
     memory_a = first.get("/memory").json()
     assert "Alice likes tea" in memory_a["notes"]
     assert memory_a["profile"]["name"] == alice
-    assert memory_a["profile"]["city"] == "Delhi"
+    assert memory_a["profile"]["city"].lower() == "delhi"
 
     # Bob sees none of it.
     memory_b = second.get("/memory").json()
@@ -144,9 +152,12 @@ def test_member_cannot_run_pc_actions(monkeypatch):
 
     assert member.post("/auth/register", json={"username": username, "password": "secret123"}).status_code == 200
 
-    for path in ("/launch", "/notify", "/voice/say"):
+    for path in ("/launch", "/notify", "/voice/say", "/chat"):
         response = member.post(path, json={"app": "calculator", "message": "hi", "text": "hi"})
         assert response.status_code == 403
 
-    # Chat is open to every logged-in member.
-    assert member.post("/chat", json={"message": "what is the time"}).status_code == 200
+    # Member chats use their own browser key or local Ollama, never the
+    # server key. The server only keeps their history.
+    members_chat = member.post("/chats/append", json={"messages": [{"role": "user", "text": "hello"}]})
+    assert members_chat.status_code == 200
+    assert member.get("/chats").status_code == 200

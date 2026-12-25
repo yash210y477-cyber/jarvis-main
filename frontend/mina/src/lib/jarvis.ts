@@ -51,6 +51,33 @@ export async function logoutJarvis(): Promise<void> {
   window.location.replace(`${API}/login`);
 }
 
+/** Is the JARVIS server awake? Free hosts sleep when idle. */
+export async function pingServer(timeoutMs = 15000): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${API}/health`, { signal: ctrl.signal, cache: 'no-store' });
+    return r.ok;
+  } catch { return false; } finally { window.clearTimeout(timer); }
+}
+
+/** Keep the account's chat history and memory up to date for browser-side AI. */
+export async function appendChat(messages: { role: string; text: string }[]): Promise<void> {
+  try {
+    await post('/chats/append', { messages });
+  } catch { /* history is best effort; the chat itself already worked */ }
+}
+
+export async function changePassword(current: string, next: string) {
+  try { return await post('/auth/password', { current, new: next }); }
+  catch { return { success: false, error: 'Backend is not running.' }; }
+}
+
+// Main account and local use can speak through the server/PC speaker; member
+// accounts use browser audio, so they never call the owner-only /voice/say.
+let serverVoice = true;
+export function setServerVoice(on: boolean) { serverVoice = on; }
+
 // ---- generated pictures: shown in the chat, saved only when asked ----
 export const imageSrc = (url: string) => (/^https?:/i.test(url) ? url : `${API}${url}`);
 
@@ -224,7 +251,7 @@ export function say(text: string, voice: boolean, cb: (on: boolean) => void = ()
   // The confirmed voice lives in the backend engine; the browser audio and
   // the browser voice are fallbacks for when the PC speaker is not connected.
   set(true);
-  sayOnBackend(line).then(async (ok) => {
+  (serverVoice ? sayOnBackend(line) : Promise.resolve(false)).then(async (ok) => {
     if (t !== token) return;
     if (ok) { set(false); return; }
     if (await playVoiceAudio(line, activeVoice, t, set)) return;
@@ -245,6 +272,7 @@ async function sayOnBackend(text: string): Promise<boolean> {
 }
 
 function stopBackendVoice() {
+  if (!serverVoice) return;
   fetch(`${API}/voice/stop`, { method: 'POST', headers: auth() }).catch(() => {});
 }
 

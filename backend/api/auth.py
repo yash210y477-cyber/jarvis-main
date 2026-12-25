@@ -149,6 +149,53 @@ def register(data: dict, request: Request):
     return response
 
 
+@router.post("/auth/password")
+def change_password(data: dict, request: Request):
+    """Change a member's own password (old password required)."""
+
+    found = identity_from_request(request)
+
+    if found is None:
+        return JSONResponse(
+            status_code=401,
+            content={"success": False, "error": "Login required."},
+        )
+
+    username, scope = found
+
+    if not scope:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "The main account password is set by the server (JARVIS_PASSWORD).",
+            },
+        )
+
+    current = str(data.get("current") or "")
+    new = str(data.get("new") or "")
+
+    if len(new) < 6:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "New password must be at least 6 characters.",
+            },
+        )
+
+    if not users.verify_user(username, current):
+        return JSONResponse(
+            status_code=401,
+            content={"success": False, "error": "Current password is wrong."},
+        )
+
+    users.set_password(username, new)
+    users.drop_other_sessions(username, request.cookies.get(COOKIE) or "")
+
+    return {"success": True, "username": username}
+
+
 @router.post("/auth/logout")
 def logout(request: Request):
     users.delete_session(request.cookies.get(COOKIE) or "")

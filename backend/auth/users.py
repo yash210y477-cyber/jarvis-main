@@ -159,6 +159,43 @@ def create_user(username: str, password: str) -> dict:
     return {"success": True, "username": username}
 
 
+def set_password(username: str, password: str) -> bool:
+    """Replace a member's password with a new salted hash."""
+
+    username = clean_username(username)
+
+    salt = secrets.token_hex(16)
+
+    conn = _connection()
+
+    try:
+        cursor = conn.execute(
+            "UPDATE users SET salt = ?, password_hash = ? WHERE username = ?",
+            (salt, _hash(password, salt), username),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def drop_other_sessions(username: str, keep_token: str) -> None:
+    """Sign out every other device after a password change."""
+
+    username = clean_username(username)
+
+    conn = _connection()
+
+    try:
+        conn.execute(
+            "DELETE FROM sessions WHERE username = ? AND token != ?",
+            (username, keep_token or ""),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def verify_user(username: str, password: str) -> bool:
     username = clean_username(username)
 
