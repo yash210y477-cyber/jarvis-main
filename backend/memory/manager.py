@@ -1,4 +1,5 @@
 from config.caller import user_scope
+from memory import db
 from memory.memory import Memory
 from memory.storage import Storage, data_dir, user_data_dir
 
@@ -26,7 +27,11 @@ class MemoryManager:
         found = self._scoped.get(key)
 
         if found is None:
-            found = Memory(Storage(user_data_dir() / "jarvis.db"))
+            # TiDB Cloud: the storage picks this account's tables itself.
+            if db.tidb_enabled():
+                found = Memory(Storage())
+            else:
+                found = Memory(Storage(user_data_dir() / "jarvis.db"))
             self._scoped[key] = found
 
         return found

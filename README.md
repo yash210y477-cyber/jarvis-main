@@ -216,10 +216,26 @@ npm run build
 
 Then deploy `frontend/mina/deploy.json` (worker `site/worker.js`, assets `dist/`).
 
+## TiDB Cloud database
+
+The app can keep accounts and all user data in TiDB Cloud (MySQL compatible)
+instead of the local SQLite file. Each account gets its own tables.
+
+1. Create a free TiDB Cloud Serverless cluster and open **Connect**.
+2. Copy the host, port (4000), user and password.
+3. Set these env vars on Render (blueprint already lists them):
+   `TIDB_HOST`, `TIDB_PORT=4000`, `TIDB_USER`, `TIDB_PASSWORD`,
+   `TIDB_DATABASE=jarvis`.
+4. Deploy. Tables are created on first start.
+
+TLS is on by default. Set `TIDB_SSL=0` to turn it off (local MySQL only) or
+`TIDB_SSL_CA` to a CA file path. Leave `TIDB_HOST` empty to use SQLite.
+
 ## Known limitations
 
 - Replies are not streamed token-by-token; the UI shows a typing indicator.
 - Voice needs the optional dependencies and a working microphone; without them
   the API reports voice as unavailable instead of crashing.
-- No user accounts: the API binds to loopback and trusts the local machine.
+- The public deploy has a login page. Each account has private chats, memory and
+  settings; PC actions work only in the main account.
 - Desktop automation (app launching, window control, TTS) is Windows-only.

@@ -4,6 +4,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from memory import db
+
 
 PROFILE_FIELDS = ("name", "email", "city", "occupation")
 
@@ -72,6 +74,17 @@ class Storage:
 
     def __init__(self, path=None):
 
+        # Cloud mode: TiDB Cloud holds every account's tables in one cluster.
+        if path is None and db.tidb_enabled():
+
+            self.path = None
+
+            self.conn = db.connect(db.table_prefix(db.current_scope()))
+
+            self._initialize_cloud()
+
+            return
+
         if path:
 
             self.path = Path(path)
@@ -92,6 +105,30 @@ class Storage:
         self.initialize()
 
         self.migrate_legacy()
+
+    def _initialize_cloud(self):
+        """Create this account's TiDB tables once, then keep them."""
+
+        cfg = db.tidb_settings()
+
+        key = ("storage", cfg["host"], cfg["database"], self.conn.prefix)
+
+        if not db.mark_schema(key):
+
+            return
+
+        for statement in db.mysql_schema(self.conn.prefix):
+
+            self.conn.execute(statement)
+
+        for field in PROFILE_FIELDS:
+
+            self.conn.execute(
+                "INSERT OR IGNORE INTO profile (key, value) VALUES (?, '')",
+                (field,),
+            )
+
+        self.conn.commit()
 
     # -----------------------------
     # SCHEMA

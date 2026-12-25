@@ -12,6 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from memory import db
 from memory.storage import data_dir
 
 
@@ -34,8 +35,39 @@ SCHEMA = (
     "expires_at REAL NOT NULL DEFAULT 0)",
 )
 
+MYSQL_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS users ("
+    "username VARCHAR(64) PRIMARY KEY, "
+    "salt VARCHAR(64) NOT NULL, "
+    "password_hash VARCHAR(128) NOT NULL, "
+    "created_at DOUBLE NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    "CREATE TABLE IF NOT EXISTS sessions ("
+    "token VARCHAR(128) PRIMARY KEY, "
+    "username VARCHAR(64) NOT NULL, "
+    "scope VARCHAR(128) NOT NULL DEFAULT '', "
+    "expires_at DOUBLE NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+)
 
-def _connection() -> sqlite3.Connection:
+
+def _connection():
+    """Accounts live in TiDB Cloud when configured, else in local SQLite."""
+
+    if db.tidb_enabled():
+
+        cfg = db.tidb_settings()
+
+        conn = db.connect("")
+
+        if db.mark_schema(("auth", cfg["host"], cfg["database"])):
+
+            for statement in MYSQL_SCHEMA:
+
+                conn.execute(statement)
+
+            conn.commit()
+
+        return conn
+
     folder = Path(data_dir())
     folder.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(folder / "auth.db"), timeout=10)
@@ -44,6 +76,22 @@ def _connection() -> sqlite3.Connection:
         conn.execute(statement)
     conn.commit()
     return conn
+
+
+def user_exists(username: str) -> bool:
+    username = clean_username(username)
+
+    conn = _connection()
+
+    try:
+        row = conn.execute(
+            "SELECT username FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    return bool(row)
 
 
 def clean_username(name) -> str:
@@ -90,6 +138,7 @@ def create_user(username: str, password: str) -> dict:
     salt = secrets.token_hex(16)
 
     conn = _connection()
+    error = None
 
     try:
         conn.execute(
@@ -97,10 +146,15 @@ def create_user(username: str, password: str) -> dict:
             (username, salt, _hash(password, salt), time.time()),
         )
         conn.commit()
-    except sqlite3.IntegrityError:
-        return {"success": False, "error": "That username is already taken."}
+    except Exception as exc:
+        error = exc
     finally:
         conn.close()
+
+    if error is not None:
+        if user_exists(username):
+            return {"success": False, "error": "That username is already taken."}
+        raise error
 
     return {"success": True, "username": username}
 

@@ -15,3 +15,6 @@ numpy==2.4.6
 pillow==12.3.0
 edge-tts==7.3.1
 APScheduler==3.11.3
+# TiDB Cloud (MySQL protocol) database
+pymysql==1.1.1
+cryptography>=42

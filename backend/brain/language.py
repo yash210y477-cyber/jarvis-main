@@ -45,8 +45,25 @@ def _file() -> Path:
     return Path(user_data_dir()) / "language.txt"
 
 
+def _cloud() -> bool:
+    from memory import db
+
+    return db.tidb_enabled()
+
+
 def current() -> str:
     """The mode in use: auto, english or hinglish."""
+
+    if _cloud():
+
+        try:
+            from memory.storage import Storage
+
+            return _pick(Storage().get_meta("language"))
+
+        except Exception:
+
+            return _pick("")
 
     try:
 
@@ -55,6 +72,12 @@ def current() -> str:
     except Exception:
 
         saved = ""
+
+    return _pick(saved)
+
+
+def _pick(saved: str) -> str:
+    saved = (saved or "").strip().lower()
 
     if saved in MODES:
 
@@ -76,6 +99,14 @@ def set_language(mode: str) -> str:
     if wanted not in MODES:
 
         raise ValueError(f"Unknown reply language: {mode}")
+
+    if _cloud():
+
+        from memory.storage import Storage
+
+        Storage().set_meta("language", wanted)
+
+        return wanted
 
     path = _file()
 

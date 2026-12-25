@@ -12,6 +12,17 @@ services:
       # Browser login prompt password. Pick a long random value.
       - key: JARVIS_PASSWORD
         sync: false
+      # TiDB Cloud database (MySQL compatible). Leave empty to use local SQLite.
+      - key: TIDB_HOST
+        sync: false
+      - key: TIDB_PORT
+        value: "4000"
+      - key: TIDB_USER
+        sync: false
+      - key: TIDB_PASSWORD
+        sync: false
+      - key: TIDB_DATABASE
+        value: jarvis
       # At least one AI provider key.
       - key: GROQ_API_KEY
         sync: false

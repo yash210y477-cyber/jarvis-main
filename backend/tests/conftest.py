@@ -12,3 +12,6 @@ sys.path.insert(0, str(BACKEND))
 os.environ["JARVIS_DATA_DIR"] = tempfile.mkdtemp(prefix="jarvis-tests-")
 
 os.environ["JARVIS_LOCAL_TOKEN"] = ""
+
+# Tests use the local SQLite database, never a real TiDB cluster.
+os.environ["TIDB_HOST"] = ""
