@@ -64,7 +64,7 @@ function FileCard({ path }: { path: string }) {
 // Every reply says which provider and model really answered it.
 function Who({ answered, model }: { answered: string; model?: string }) {
   return (
-    <div className="mt-2 text-[10px] tracking-wide opacity-50">
+    <div className="mt-2 text-[10px] tracking-wide opacity-70">
       via {answered}{model ? ` · ${model}` : ''}
     </div>
   );
@@ -100,7 +100,13 @@ export default function Chat() {
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.parentElement?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [messages, status]);
-  const go = () => { send(text); setText(''); };
+  const ask = status === 'thinking';
+  const go = () => {
+    // One question at a time: a double click or fast Enter sends once.
+    if (ask || !text.trim()) return;
+    void send(text);
+    setText('');
+  };
   return (
     <section id="chat" className="rounded-t-[40px] sm:rounded-t-[50px] md:rounded-t-[60px] px-5 sm:px-8 md:px-10 py-20 sm:py-24 md:py-32" style={{ background: '#FFFFFF' }}>
       <FadeIn><h2 className="font-black uppercase text-center mb-12 sm:mb-16" style={{ color: '#0C0C0C', fontSize: 'clamp(3rem, 12vw, 160px)' }}>AI Chat</h2></FadeIn>
@@ -109,13 +115,13 @@ export default function Chat() {
           <div className="flex items-center justify-between gap-3 p-5 border-b border-[#D7E2EA]/20">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white" style={{ background: GRAD }}><Bot size={24} /></div>
-              <div><div className="font-bold uppercase tracking-widest text-xl">Jarvis</div><div className="text-xs uppercase tracking-widest opacity-60">{status === 'idle' ? 'AI Assistant Online' : status}</div></div>
+              <div><div className="font-bold uppercase tracking-widest text-xl">Jarvis</div><div className="text-xs uppercase tracking-widest opacity-80">{status === 'idle' ? 'AI Assistant Online' : status}</div></div>
             </div>
-            <select value={mode} onChange={(e) => setMode(e.target.value)} className="bg-transparent border border-[#D7E2EA]/40 rounded-full px-4 py-2 text-sm cursor-pointer">
+            <select aria-label="Chat mode" value={mode} onChange={(e) => setMode(e.target.value)} className="bg-transparent border border-[#D7E2EA]/40 rounded-full px-4 py-2 text-sm cursor-pointer">
               {MODES.map((m) => <option key={m} className="bg-[#0C0C0C]">{m}</option>)}
             </select>
           </div>
-          <div className="h-[380px] overflow-y-auto p-5 flex flex-col gap-3">
+          <div role="log" aria-live="polite" aria-label="Chat messages" className="h-[380px] overflow-y-auto p-5 flex flex-col gap-3">
             {messages.map((m, i) => (
               <div key={i} className={`flex items-end gap-2 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
                 <div className="w-8 h-8 rounded-full border border-[#D7E2EA]/40 flex items-center justify-center shrink-0">{m.role === 'user' ? <User size={14} /> : <Bot size={14} />}</div>
@@ -129,9 +135,9 @@ export default function Chat() {
             <div ref={end} />
           </div>
           <div className="flex items-center gap-3 p-4 border-t border-[#D7E2EA]/20">
-            <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} placeholder="Ask Jarvis anything..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/50" />
-            <button onClick={toggleMic} aria-label="Microphone" className={`w-12 h-12 rounded-full border-2 border-[#D7E2EA] flex items-center justify-center cursor-pointer bg-transparent text-[#D7E2EA] hover:bg-[#D7E2EA]/10 ${status === 'listening' ? 'animate-pulse' : ''}`}><Mic size={18} /></button>
-            <button onClick={go} aria-label="Send" className="w-12 h-12 rounded-full flex items-center justify-center text-white cursor-pointer border-0" style={{ background: GRAD }}><Send size={18} /></button>
+            <input value={text} aria-label="Message Jarvis" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} placeholder="Message Jarvis..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/70" />
+            <button onClick={toggleMic} aria-label="Microphone" aria-pressed={status === 'listening'} className={`w-12 h-12 rounded-full border-2 border-[#D7E2EA] flex items-center justify-center cursor-pointer bg-transparent text-[#D7E2EA] hover:bg-[#D7E2EA]/10 ${status === 'listening' ? 'animate-pulse' : ''}`}><Mic size={18} /></button>
+            <button onClick={go} aria-label="Send" disabled={ask || !text.trim()} className="w-12 h-12 rounded-full flex items-center justify-center text-white cursor-pointer border-0 disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: GRAD }}><Send size={18} /></button>
           </div>
         </div>
       </FadeIn>

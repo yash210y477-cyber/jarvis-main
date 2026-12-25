@@ -1,0 +1,152 @@
+"""Login page and private data for each account."""
+
+import uuid
+
+import main as app_module
+from fastapi.testclient import TestClient
+
+
+def fresh_client() -> TestClient:
+    return TestClient(app_module.app)
+
+
+def name(prefix: str) -> str:
+    return f"{prefix}{uuid.uuid4().hex[:6]}"
+
+
+def test_login_page_answers_without_a_session(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    browser = fresh_client()
+
+    page = browser.get("/login")
+
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert "/auth/login" in page.text
+
+    # A browser that opens the app without a session is sent to the login page.
+    redirect = browser.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+
+    assert redirect.status_code == 302
+    assert redirect.headers["location"] == "/login"
+
+    # API calls still get a clear 401.
+    assert browser.get("/memory").status_code == 401
+
+
+def test_register_login_logout_cycle(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    browser = fresh_client()
+    username = name("user")
+
+    bad = browser.post("/auth/register", json={"username": username, "password": "123"})
+    assert bad.status_code == 400
+
+    made = browser.post("/auth/register", json={"username": username, "password": "secret123"})
+    assert made.status_code == 200
+    assert made.json()["username"] == username
+
+    # The new session is already logged in.
+    me = browser.get("/auth/me").json()
+    assert me["username"] == username
+    assert me["authed"] is True
+
+    # The same name cannot be taken twice.
+    other = fresh_client()
+    taken = other.post("/auth/register", json={"username": username, "password": "secret123"})
+    assert taken.status_code == 400
+
+    browser.post("/auth/logout")
+    assert browser.get("/memory").status_code == 401
+
+    wrong = other.post("/auth/login", json={"username": username, "password": "wrong-password"})
+    assert wrong.status_code == 401
+
+    good = other.post("/auth/login", json={"username": username, "password": "secret123"})
+    assert good.status_code == 200
+    assert other.get("/memory").status_code == 200
+
+
+def test_each_account_has_its_own_data(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    first = fresh_client()
+    second = fresh_client()
+
+    alice = name("alice")
+    bob = name("bob")
+
+    assert first.post("/auth/register", json={"username": alice, "password": "secret123"}).status_code == 200
+    assert second.post("/auth/register", json={"username": bob, "password": "secret123"}).status_code == 200
+
+    # Alice saves a note, a fact and a name through the profile.
+    assert first.post("/memory", json={"text": "Alice likes tea"}).status_code == 200
+    reply = first.post("/chat", json={"message": "remember my city is Delhi"}).json()
+    assert reply["success"] is True
+
+    memory_a = first.get("/memory").json()
+    assert "Alice likes tea" in memory_a["notes"]
+    assert memory_a["profile"]["name"] == alice
+    assert memory_a["profile"]["city"] == "Delhi"
+
+    # Bob sees none of it.
+    memory_b = second.get("/memory").json()
+    assert memory_b["notes"] == []
+    assert memory_b["facts"] == []
+    assert memory_b["profile"]["name"] == bob
+    assert memory_b["profile"]["city"] == ""
+    assert second.get("/chats").json()["chats"] == []
+
+    # Alice keeps seeing her own data after a fresh login.
+    again = fresh_client()
+    assert again.post("/auth/login", json={"username": alice, "password": "secret123"}).status_code == 200
+    assert "Alice likes tea" in again.get("/memory").json()["notes"]
+
+
+def test_owner_password_keeps_the_main_account_data(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    before = app_module.brain.memory.get_profile().get("name") or ""
+
+    try:
+        browser = fresh_client()
+
+        bad = browser.post("/auth/login", json={"username": "OwnerTest", "password": "not-the-password"})
+        assert bad.status_code == 401
+
+        good = browser.post("/auth/login", json={"username": "OwnerTest", "password": "open-sesame"})
+        assert good.status_code == 200
+        assert good.json()["owner"] is True
+
+        # The main account greets with the login name.
+        assert browser.get("/").status_code == 200
+        assert app_module.brain.memory.get_profile().get("name") == "OwnerTest"
+
+        # Basic auth still works for scripts and the device agent setup.
+        basic = fresh_client().get("/device/status", auth=("OwnerTest", "open-sesame"))
+        assert basic.status_code == 200
+    finally:
+        app_module.brain.memory.remember("name", before)
+
+
+def test_member_cannot_run_pc_actions(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    member = fresh_client()
+    username = name("member")
+
+    assert member.post("/auth/register", json={"username": username, "password": "secret123"}).status_code == 200
+
+    for path in ("/launch", "/notify", "/voice/say"):
+        response = member.post(path, json={"app": "calculator", "message": "hi", "text": "hi"})
+        assert response.status_code == 403
+
+    # Chat is open to every logged-in member.
+    assert member.post("/chat", json={"message": "what is the time"}).status_code == 200

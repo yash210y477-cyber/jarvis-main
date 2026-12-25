@@ -40,9 +40,9 @@ WEAK = frozenset({"hai", "hain", "hoon", "kar", "band", "kam", "tez", "sab", "ka
 def _file() -> Path:
     """Where the chosen mode is kept, next to the other data files."""
 
-    from memory.storage import data_dir
+    from memory.storage import user_data_dir
 
-    return Path(data_dir()) / "language.txt"
+    return Path(user_data_dir()) / "language.txt"
 
 
 def current() -> str:

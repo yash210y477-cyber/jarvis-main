@@ -20,6 +20,23 @@ def data_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "data"
 
 
+def user_data_dir() -> Path:
+    """Data folder for this request: the main one, or one member's folder."""
+
+    from config.caller import user_scope
+
+    scope = user_scope()
+
+    if not scope:
+        return data_dir()
+
+    folder = data_dir() / "users" / scope
+
+    folder.mkdir(parents=True, exist_ok=True)
+
+    return folder
+
+
 class Storage:
     """SQLite storage for profile, facts, conversation, notes and summaries.
 

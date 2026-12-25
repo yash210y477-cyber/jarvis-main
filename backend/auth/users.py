@@ -1,0 +1,184 @@
+"""Login accounts: password hashes, sessions and the data scope of each user.
+
+Passwords are stored only as salted PBKDF2 hashes. Sessions are random tokens
+kept in the same SQLite folder as the other JARVIS data.
+"""
+
+import hashlib
+import hmac
+import re
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+
+from memory.storage import data_dir
+
+
+SESSION_DAYS = 30
+PBKDF2_ROUNDS = 200_000
+
+# 2-30 characters: letters, numbers, space, dot, underscore, hyphen.
+USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{1,29}$")
+
+SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS users ("
+    "username TEXT PRIMARY KEY COLLATE NOCASE, "
+    "salt TEXT NOT NULL, "
+    "password_hash TEXT NOT NULL, "
+    "created_at REAL NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS sessions ("
+    "token TEXT PRIMARY KEY, "
+    "username TEXT NOT NULL, "
+    "scope TEXT NOT NULL DEFAULT '', "
+    "expires_at REAL NOT NULL DEFAULT 0)",
+)
+
+
+def _connection() -> sqlite3.Connection:
+    folder = Path(data_dir())
+    folder.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(folder / "auth.db"), timeout=10)
+    conn.row_factory = sqlite3.Row
+    for statement in SCHEMA:
+        conn.execute(statement)
+    conn.commit()
+    return conn
+
+
+def clean_username(name) -> str:
+    return " ".join(str(name or "").split())[:30]
+
+
+def valid_username(name: str) -> bool:
+    return bool(USERNAME.match(name or ""))
+
+
+def _hash(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        (password or "").encode("utf-8"),
+        bytes.fromhex(salt),
+        PBKDF2_ROUNDS,
+    ).hex()
+
+
+def scope_for(username: str) -> str:
+    """A safe folder name that holds one member's private data."""
+
+    lower = (username or "").lower()
+
+    base = re.sub(r"[^a-z0-9]+", "_", lower).strip("_")[:20] or "user"
+
+    digest = hashlib.sha1(lower.encode("utf-8")).hexdigest()[:8]
+
+    return f"{base}_{digest}"
+
+
+def create_user(username: str, password: str) -> dict:
+    username = clean_username(username)
+
+    if not valid_username(username):
+        return {
+            "success": False,
+            "error": "Username must be 2-30 characters. Use letters, numbers, space, . _ -",
+        }
+
+    if len(password or "") < 6:
+        return {"success": False, "error": "Password must be at least 6 characters."}
+
+    salt = secrets.token_hex(16)
+
+    conn = _connection()
+
+    try:
+        conn.execute(
+            "INSERT INTO users (username, salt, password_hash, created_at) VALUES (?, ?, ?, ?)",
+            (username, salt, _hash(password, salt), time.time()),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return {"success": False, "error": "That username is already taken."}
+    finally:
+        conn.close()
+
+    return {"success": True, "username": username}
+
+
+def verify_user(username: str, password: str) -> bool:
+    username = clean_username(username)
+
+    conn = _connection()
+
+    try:
+        row = conn.execute(
+            "SELECT salt, password_hash FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not row:
+        return False
+
+    return hmac.compare_digest(_hash(password, row["salt"]), row["password_hash"])
+
+
+def create_session(username: str, scope: str = "") -> str:
+    token = secrets.token_urlsafe(32)
+
+    now = time.time()
+
+    conn = _connection()
+
+    try:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
+        conn.execute(
+            "INSERT INTO sessions (token, username, scope, expires_at) VALUES (?, ?, ?, ?)",
+            (token, username, scope, now + SESSION_DAYS * 86400),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return token
+
+
+def session_identity(token: str):
+    """(username, scope) for a live session token, or None."""
+
+    if not token:
+        return None
+
+    conn = _connection()
+
+    try:
+        row = conn.execute(
+            "SELECT username, scope, expires_at FROM sessions WHERE token = ?",
+            (token,),
+        ).fetchone()
+
+        if not row:
+            return None
+
+        if row["expires_at"] < time.time():
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            conn.commit()
+            return None
+
+        return row["username"], row["scope"]
+    finally:
+        conn.close()
+
+
+def delete_session(token: str) -> None:
+    if not token:
+        return
+
+    conn = _connection()
+
+    try:
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        conn.commit()
+    finally:
+        conn.close()

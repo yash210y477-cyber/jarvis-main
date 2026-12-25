@@ -7,7 +7,7 @@ const auth = (): Record<string, string> => (TOKEN ? { 'X-Jarvis-Token': TOKEN } 
 
 const post = async (path: string, body: unknown) => {
   const r = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify(body) });
-  if (r.status === 401) return { error: 'Local token rejected. Set VITE_JARVIS_TOKEN in frontend/mina/.env to match JARVIS_LOCAL_TOKEN, then restart the UI.' };
+  if (r.status === 401) { window.location.replace(`${API}/login`); return { error: 'Please log in again.' }; }
   return r.json();
 };
 
@@ -24,6 +24,31 @@ export async function askJarvis(message: string, mode: string, model: string): P
       model: d.model || undefined,
     };
   } catch { return { text: `I can't reach my backend at ${API}. Start it and try again.` }; }
+}
+
+// ---- login: who is asking, and the models this server offers ----
+export type Me = { username: string; name: string; authed: boolean; owner: boolean };
+
+export async function getMe(): Promise<Me | null> {
+  try {
+    const r = await fetch(`${API}/auth/me`);
+    if (r.status === 401) { window.location.replace(`${API}/login`); return null; }
+    const d = await r.json();
+    return { username: d.username ?? '', name: d.name ?? '', authed: !!d.authed, owner: !!d.owner };
+  } catch { return null; }
+}
+
+export async function getModels(): Promise<string[] | null> {
+  try {
+    const r = await fetch(`${API}/capabilities`);
+    const d = await r.json();
+    return Array.isArray(d.models) ? d.models : null;
+  } catch { return null; }
+}
+
+export async function logoutJarvis(): Promise<void> {
+  try { await fetch(`${API}/auth/logout`, { method: 'POST' }); } catch { /* go to the login page anyway */ }
+  window.location.replace(`${API}/login`);
 }
 
 // ---- generated pictures: shown in the chat, saved only when asked ----

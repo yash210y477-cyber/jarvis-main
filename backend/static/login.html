@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>JARVIS — Login</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; background: #0C0C0C; color: #D7E2EA; font-family: 'Kanit', sans-serif; }
+  .wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+  .card { width: 100%; max-width: 420px; border-radius: 32px; border: 2px solid rgba(215, 226, 234, .4); padding: 28px 24px; background: #0C0C0C; }
+  h1 { font-weight: 900; text-transform: uppercase; letter-spacing: .04em; font-size: clamp(2.6rem, 12vw, 3.4rem); line-height: 1; background: linear-gradient(180deg, #646973 0%, #BBCCD7 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .sub { margin: 12px 0 20px; font-weight: 300; font-size: .95rem; opacity: .85; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+  .tabs button { flex: 1; min-height: 44px; border-radius: 999px; border: 2px solid rgba(215, 226, 234, .4); background: transparent; color: #D7E2EA; font-family: inherit; font-size: .8rem; text-transform: uppercase; letter-spacing: .12em; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: rgba(215, 226, 234, .16); border-color: #D7E2EA; }
+  label { display: block; margin: 12px 0 6px; font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; font-weight: 500; opacity: .85; }
+  input { width: 100%; min-height: 48px; border-radius: 999px; border: 1px solid rgba(215, 226, 234, .4); background: rgba(215, 226, 234, .1); color: #D7E2EA; font-family: inherit; font-size: 1rem; padding: 0 18px; outline: none; }
+  input::placeholder { color: rgba(215, 226, 234, .65); }
+  input:focus-visible, button:focus-visible { outline: 2px solid #D9963A; outline-offset: 2px; }
+  #error { min-height: 20px; margin-top: 10px; font-size: .85rem; color: #FFB4A8; }
+  #submit { width: 100%; min-height: 48px; margin-top: 8px; border-radius: 999px; border: 0; color: #fff; font-family: inherit; font-size: .9rem; font-weight: 500; text-transform: uppercase; letter-spacing: .14em; cursor: pointer; background: linear-gradient(123deg, #1B120A 7%, #6B3F1D 37%, #A8651F 72%, #D9963A 100%); }
+  #submit:disabled { opacity: .6; cursor: not-allowed; }
+  .hint { margin-top: 14px; font-size: .8rem; font-weight: 300; opacity: .8; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <section class="card" aria-labelledby="title">
+    <h1 id="title">JARVIS</h1>
+    <p class="sub">Log in to your own assistant. Chats, memory and settings stay private to your account.</p>
+    <div class="tabs" role="tablist" aria-label="Account">
+      <button id="tab-login" type="button" role="tab" aria-selected="true" aria-controls="form">Log in</button>
+      <button id="tab-register" type="button" role="tab" aria-selected="false" aria-controls="form">Create account</button>
+    </div>
+    <form id="form" novalidate>
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" placeholder="Your name" required minlength="2" maxlength="30" />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" required minlength="6" />
+      <p id="error" role="alert" aria-live="polite"></p>
+      <button id="submit" type="submit">Log in</button>
+    </form>
+    <p class="hint" id="hint">Use the JARVIS password to enter the main account, or create a new account with your own password.</p>
+  </section>
+</main>
+<script>
+  (() => {
+    const form = document.getElementById('form');
+    const username = document.getElementById('username');
+    const password = document.getElementById('password');
+    const errorBox = document.getElementById('error');
+    const submit = document.getElementById('submit');
+    const tabLogin = document.getElementById('tab-login');
+    const tabRegister = document.getElementById('tab-register');
+    const hint = document.getElementById('hint');
+    let mode = 'login';
+
+    function setMode(next) {
+      mode = next;
+      const isLogin = next === 'login';
+      tabLogin.setAttribute('aria-selected', String(isLogin));
+      tabRegister.setAttribute('aria-selected', String(!isLogin));
+      password.autocomplete = isLogin ? 'current-password' : 'new-password';
+      submit.textContent = isLogin ? 'Log in' : 'Create account';
+      hint.textContent = isLogin
+        ? 'Use the JARVIS password to enter the main account, or create a new account with your own password.'
+        : 'Each account gets its own chats, memory and settings. Your password is stored only as a safe hash.';
+      errorBox.textContent = '';
+    }
+
+    tabLogin.addEventListener('click', () => setMode('login'));
+    tabRegister.addEventListener('click', () => setMode('register'));
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorBox.textContent = '';
+
+      const name = username.value.trim();
+      const secret = password.value;
+
+      if (name.length < 2) {
+        errorBox.textContent = 'Enter a username with at least 2 characters.';
+        username.focus();
+        return;
+      }
+      if (secret.length < 6) {
+        errorBox.textContent = 'Password must be at least 6 characters.';
+        password.focus();
+        return;
+      }
+
+      submit.disabled = true;
+
+      try {
+        const response = await fetch(mode === 'login' ? '/auth/login' : '/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: name, password: secret }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && data.success) {
+          window.location.replace('/');
+          return;
+        }
+        errorBox.textContent = data.error || 'Could not log in. Try again.';
+      } catch (error) {
+        errorBox.textContent = 'Cannot reach the server. Check your connection and try again.';
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    // Already logged in? Go straight to the app.
+    fetch('/auth/me').then((response) => {
+      if (response.ok) window.location.replace('/');
+    }).catch(() => {});
+  })();
+</script>
+</body>
+</html>

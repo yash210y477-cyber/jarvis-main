@@ -1,6 +1,6 @@
 from brain.facts import canonical_key, human_key
 
-from memory.memory import Memory
+from memory.manager import MemoryManager
 
 from tools import apps
 from tools import browser
@@ -26,7 +26,7 @@ class Router:
 
     def __init__(self, memory=None):
 
-        self.memory = memory or Memory()
+        self.memory = memory or MemoryManager()
 
     def route(self, command: dict):
 

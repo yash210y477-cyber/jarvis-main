@@ -1,30 +1,49 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import { USER_NAME } from './config';
-import { askJarvis, plainText, say, stopSpeaking } from './lib/jarvis';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { MODELS } from './config';
+import { askJarvis, getMe, getModels, logoutJarvis, plainText, say, stopSpeaking } from './lib/jarvis';
 
 export type Msg = { role: 'user' | 'jarvis'; text: string; provider?: string; model?: string };
 export type Status = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Ctx = {
   messages: Msg[]; status: Status; model: string; setModel: (m: string) => void; mode: string; setMode: (m: string) => void;
   voiceReplies: boolean; setVoiceReplies: (v: boolean) => void;
+  userName: string; models: string[]; authed: boolean; logout: () => void;
   send: (t: string) => Promise<void>; toggleMic: () => void; jarvisSays: (t: string) => void;
 };
 const C = createContext<Ctx>(null as unknown as Ctx);
 export const useJarvis = () => useContext(C);
 
 export function JarvisProvider({ children }: { children: ReactNode }) {
-  const [messages, setMessages] = useState<Msg[]>([
-    { role: 'jarvis', text: `Hello ${USER_NAME} 👋` },
-    { role: 'jarvis', text: "I'm JARVIS. How may I assist you today?" },
-  ]);
+  const [messages, setMessages] = useState<Msg[]>([]);
   const [status, setStatus] = useState<Status>('idle');
   const [model, setModel] = useState('auto');
   const [mode, setMode] = useState('Assistant');
   const [voiceReplies, setVoiceReplies] = useState(true);
+  const [userName, setUserName] = useState('');
+  const [models, setModels] = useState<string[]>(MODELS);
+  const [authed, setAuthed] = useState(false);
   const rec = useRef<any>(null);
   const wantMic = useRef(false); // the mic stays on until the button is pressed again
   const busy = useRef(false); // JARVIS is thinking or speaking
+  const sending = useRef(false); // one question at a time; a double click sends once
   const restart = useRef(0);
+
+  // Who is logged in: the greeting and the header show this name.
+  useEffect(() => {
+    let alive = true;
+    getMe().then((me) => {
+      if (!alive) return;
+      const name = me?.name || me?.username || '';
+      setUserName(name);
+      setAuthed(!!me?.authed);
+      setMessages((current) => (current.length ? current : [
+        { role: 'jarvis', text: `Hello${name ? ` ${name}` : ''} 👋` },
+        { role: 'jarvis', text: "I'm JARVIS. How may I assist you today?" },
+      ]));
+    });
+    getModels().then((list) => { if (alive && list && list.length) setModels(list); });
+    return () => { alive = false; };
+  }, []);
 
   const engine = () => {
     const w = window as any;
@@ -98,10 +117,13 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   const jarvisSays = (text: string) => { setMessages((m) => [...m, { role: 'jarvis', text }]); speak(text); };
 
   const send = async (text: string) => {
-    const t = text.trim(); if (!t) return;
+    const t = text.trim();
+    if (!t || sending.current) return;
+    sending.current = true;
     busy.current = true;
     setMessages((m) => [...m, { role: 'user', text: t }]); setStatus('thinking');
-    const reply = await askJarvis(t, mode, model);
+    const reply = await askJarvis(t, mode, model).catch(() => ({ text: "I couldn't get a reply. Please try again.", provider: undefined, model: undefined }));
+    sending.current = false;
     setMessages((m) => [...m, { role: 'jarvis', text: reply.text, provider: reply.provider, model: reply.model }]);
     if (reply.text.includes('[ask]')) {
       // A permission prompt is never spoken: the open mic would hear JARVIS
@@ -130,5 +152,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     startListening();
   };
 
-  return <C.Provider value={{ messages, status, model, setModel, mode, setMode, voiceReplies, setVoiceReplies, send, toggleMic, jarvisSays }}>{children}</C.Provider>;
+  const logout = () => { void logoutJarvis(); };
+
+  return <C.Provider value={{ messages, status, model, setModel, mode, setMode, voiceReplies, setVoiceReplies, userName, models, authed, logout, send, toggleMic, jarvisSays }}>{children}</C.Provider>;
 }

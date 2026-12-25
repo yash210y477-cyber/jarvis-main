@@ -1,0 +1,196 @@
+"""Login page and accounts: each member gets a private data folder."""
+
+import base64
+import hmac
+from pathlib import Path
+
+from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from auth import users
+from config.settings import settings
+
+router = APIRouter()
+
+COOKIE = "jarvis_session"
+PAGE = Path(__file__).resolve().parents[1] / "static" / "login.html"
+
+
+def _secure(request: Request) -> bool:
+    proto = (
+        request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+    ).split(",")[0].strip().lower()
+
+    return proto == "https"
+
+
+def set_session_cookie(response, request: Request, token: str) -> None:
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=users.SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=_secure(request),
+        path="/",
+    )
+
+
+def identity_from_request(request: Request):
+    """(username, scope) for a logged-in request, or None.
+
+    - A session cookie from the login page.
+    - HTTP Basic with the server password (main account, used by scripts and
+      the device agent setup).
+    """
+
+    token = request.cookies.get(COOKIE) or ""
+
+    found = users.session_identity(token)
+
+    if found:
+        return found
+
+    password = settings.PASSWORD
+
+    header = request.headers.get("authorization", "")
+
+    if password and header.lower().startswith("basic "):
+        try:
+            raw = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8")
+            user, _, given = raw.partition(":")
+        except Exception:
+            return None
+
+        if hmac.compare_digest(given, password):
+            return user.strip(), ""
+
+    return None
+
+
+def _member_memory(scope: str):
+    from memory.memory import Memory
+    from memory.storage import Storage, data_dir
+
+    folder = Path(data_dir()) / "users" / scope
+
+    return Memory(Storage(folder / "jarvis.db"))
+
+
+@router.get("/login", include_in_schema=False)
+def login_page():
+    if not PAGE.is_file():
+        return JSONResponse(
+            status_code=404,
+            content={"success": False, "error": "Login page is missing."},
+        )
+
+    return FileResponse(
+        PAGE,
+        media_type="text/html",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/auth/login")
+def login(data: dict, request: Request):
+    username = users.clean_username(data.get("username"))
+    password = str(data.get("password") or "")
+
+    if not username or not password:
+        return JSONResponse(
+            status_code=400,
+            content={"success": False, "error": "Enter a username and password."},
+        )
+
+    server_password = settings.PASSWORD
+
+    # The main account logs in with the server password and keeps the old data.
+    if server_password and hmac.compare_digest(password, server_password):
+        token = users.create_session(username, "")
+        response = JSONResponse({"success": True, "username": username, "owner": True})
+        set_session_cookie(response, request, token)
+        return response
+
+    if not users.verify_user(username, password):
+        return JSONResponse(
+            status_code=401,
+            content={"success": False, "error": "Wrong username or password."},
+        )
+
+    scope = users.scope_for(username)
+    token = users.create_session(username, scope)
+    response = JSONResponse({"success": True, "username": username, "owner": False})
+    set_session_cookie(response, request, token)
+    return response
+
+
+@router.post("/auth/register")
+def register(data: dict, request: Request):
+    username = users.clean_username(data.get("username"))
+    password = str(data.get("password") or "")
+
+    result = users.create_user(username, password)
+
+    if not result.get("success"):
+        return JSONResponse(status_code=400, content=result)
+
+    scope = users.scope_for(username)
+
+    # Every member starts with their own empty memory and their own name.
+    try:
+        _member_memory(scope).remember("name", username)
+    except Exception:
+        pass
+
+    token = users.create_session(username, scope)
+    response = JSONResponse({"success": True, "username": username})
+    set_session_cookie(response, request, token)
+    return response
+
+
+@router.post("/auth/logout")
+def logout(request: Request):
+    users.delete_session(request.cookies.get(COOKIE) or "")
+
+    response = JSONResponse({"success": True})
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
+@router.get("/auth/me")
+def me(request: Request):
+    found = identity_from_request(request)
+
+    if found is None:
+        if settings.PASSWORD:
+            return JSONResponse(
+                status_code=401,
+                content={"success": False, "error": "Login required."},
+            )
+
+        # Local use: no login needed. Greet with the saved profile name.
+        from memory.storage import Storage
+
+        name = (Storage().get_profile().get("name") or "").strip()
+
+        return {"success": True, "username": "", "name": name, "authed": False}
+
+    username, scope = found
+
+    name = username
+
+    if scope:
+        try:
+            saved = (_member_memory(scope).get_profile().get("name") or "").strip()
+            name = saved or username
+        except Exception:
+            name = username
+
+    return {
+        "success": True,
+        "username": username,
+        "name": name,
+        "authed": True,
+        "owner": not scope,
+    }

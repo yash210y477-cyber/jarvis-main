@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import hmac
 import json
 import platform
@@ -15,13 +14,17 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from brain.brain import Brain
+from api.auth import (
+    identity_from_request,
+    router as auth_router,
+)
 from api.files import router as files_router
 from api.preferences import router as preferences_router
 from api.voice import router as voice_router
-from config.caller import set_caller
+from config.caller import set_caller, set_user_scope
 from config.security import check_request, is_same_origin
 from config.settings import settings
 from remote.device_bridge import BRIDGE, call_on_device
@@ -59,39 +62,52 @@ def _same_origin(request) -> bool:
 
 @app.middleware("http")
 async def password_guard(request, call_next):
-    """Login prompt for a public deploy (HTTP Basic auth, opt-in by env)."""
+    """Login for a public deploy: session cookie from /login, or the owner password."""
 
     password = settings.PASSWORD
+    path = request.url.path
 
     # Host health checks must answer without a login.
-    if not password or request.url.path == "/health":
+    if not password or path == "/health":
         return await call_next(request)
 
-    given = ""
-    user = ""
+    # The login page and its API are the way in.
+    if path == "/login" or path.startswith("/auth/"):
+        return await call_next(request)
 
-    header = request.headers.get("authorization", "")
+    identity = identity_from_request(request)
 
-    if header.lower().startswith("basic "):
-        try:
-            raw = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8")
-            user, _, given = raw.partition(":")
-        except Exception:
-            given = ""
+    if identity is None:
+        # A browser page goes to the login page; an API call gets a clear 401.
+        if request.method in ("GET", "HEAD") and "text/html" in (
+            request.headers.get("accept") or ""
+        ):
+            return RedirectResponse(url="/login", status_code=302)
 
-    if not hmac.compare_digest(given, password):
         return JSONResponse(
             status_code=401,
             content={"success": False, "error": "Login required."},
-            headers={"WWW-Authenticate": 'Basic realm="JARVIS"'},
         )
 
-    # The name typed in the login popup is the name JARVIS greets.
-    user = user.strip()
+    user, scope = identity
 
     set_caller(user)
+    set_user_scope(scope)
 
-    if user:
+    # PC actions belong to the main account only.
+    if scope and (
+        path.startswith(MEMBER_BLOCKED_PREFIXES) or path in MEMBER_BLOCKED_PATHS
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "success": False,
+                "error": "This action runs on the main account's PC. Log in with the main account to use it.",
+            },
+        )
+
+    # The main account greets with the name typed at login.
+    if not scope and user:
         try:
             if brain.memory.get_profile().get("name") != user:
                 brain.memory.remember("name", user)
@@ -123,6 +139,9 @@ async def origin_guard(request, call_next):
 # Voice API
 app.include_router(voice_router)
 
+# Login page and accounts
+app.include_router(auth_router)
+
 # Generated files, downloadable from the chat
 app.include_router(files_router)
 
@@ -142,6 +161,39 @@ INTENTS = [
     "remember",
     "recall",
 ]
+
+# Endpoints that act on the connected PC: main account only.
+MEMBER_BLOCKED_PREFIXES = (
+    "/launch",
+    "/open-app/",
+    "/notify",
+    "/screen/",
+    "/card/",
+    "/companion/",
+    "/telegram-call/",
+)
+
+MEMBER_BLOCKED_PATHS = {
+    "/voice",
+    "/voice/say",
+    "/voice/stop",
+    "/voice/voice",
+    "/voice/preview",
+}
+
+
+def model_choices() -> list:
+    """Model names the UI may offer: auto plus each provider this server has."""
+
+    labels = {"ollama": "llama3 (local)"}
+
+    names = ["auto"]
+
+    for provider in brain.ai.providers:
+        name = provider.name()
+        names.append(labels.get(name, name))
+
+    return names
 
 
 def system_stats() -> dict:
@@ -208,6 +260,8 @@ def capabilities():
         "version": settings.APP_VERSION,
         "modes": MODES,
         "intents": INTENTS,
+        "models": model_choices(),
+        "auth": {"login_page": bool(settings.PASSWORD)},
         "voice": {
             "websocket": "/ws/voice",
             "record_endpoint": "/voice",

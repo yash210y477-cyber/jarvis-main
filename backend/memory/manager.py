@@ -1,11 +1,45 @@
+from config.caller import user_scope
 from memory.memory import Memory
+from memory.storage import Storage, data_dir, user_data_dir
 
 
 class MemoryManager:
 
     def __init__(self, memory=None):
 
-        self.memory = memory or Memory()
+        self._default = memory or Memory()
+
+        # One database per logged-in member, opened on first use.
+        self._scoped = {}
+
+    @property
+    def memory(self):
+        """The memory of whoever is asking: main account or one member."""
+
+        scope = user_scope()
+
+        if not scope:
+            return self._default
+
+        key = (scope, str(data_dir()))
+
+        found = self._scoped.get(key)
+
+        if found is None:
+            found = Memory(Storage(user_data_dir() / "jarvis.db"))
+            self._scoped[key] = found
+
+        return found
+
+    @memory.setter
+    def memory(self, value):
+        self._default = value
+
+    @property
+    def profile(self):
+        """Profile of whoever is asking."""
+
+        return self.memory.profile
 
     # -----------------------------
     # Conversation

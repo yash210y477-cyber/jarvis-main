@@ -5,6 +5,10 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { background: #0C0C0C; }
 body { font-family: 'Kanit', sans-serif; }
+
+/* Keyboard focus is always visible, also on dark buttons and links. */
+:focus-visible { outline: 2px solid #D9963A; outline-offset: 2px; }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #D9963A; outline-offset: 2px; }
 .hero-heading {
   background: linear-gradient(180deg, #646973 0%, #BBCCD7 100%);
   -webkit-background-clip: text; background-clip: text;

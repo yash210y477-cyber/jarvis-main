@@ -3,7 +3,6 @@ import { Wifi, Cloud } from 'lucide-react';
 import { FadeIn, ContactButton } from './ui';
 import Portrait from './Portrait';
 import { useJarvis } from '../state';
-import { USER_NAME } from '../config';
 
 const links = ['Dashboard', 'Chat', 'Memory', 'Models', 'Settings'];
 const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening'; };
@@ -20,7 +19,7 @@ function Clock() {
 }
 
 export default function HeroSection() {
-  const { toggleMic, status, model } = useJarvis();
+  const { toggleMic, status, model, userName, authed, logout } = useJarvis();
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
@@ -31,10 +30,13 @@ export default function HeroSection() {
   return (
     <section className="relative h-screen flex flex-col" style={{ overflowX: 'clip', background: '#0C0C0C' }}>
       <FadeIn delay={0} y={-20}>
-        <nav className="flex justify-between px-6 md:px-10 pt-6 md:pt-8">
+        <nav aria-label="Main" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-6 md:px-10 pt-6 md:pt-8">
           {links.map((l) => (
-            <a key={l} href={`#${l.toLowerCase()}`} className="text-[#D7E2EA] font-medium uppercase tracking-wider text-xs sm:text-sm md:text-lg lg:text-[1.4rem] hover:opacity-70 transition-opacity duration-200">{l}</a>
+            <a key={l} href={`#${l.toLowerCase()}`} className="inline-flex items-center min-h-[44px] px-1 text-[#D7E2EA] font-medium uppercase tracking-wider text-xs sm:text-sm md:text-lg lg:text-[1.4rem] hover:opacity-70 transition-opacity duration-200">{l}</a>
           ))}
+          {authed && (
+            <button type="button" onClick={logout} aria-label="Log out" className="inline-flex items-center min-h-[44px] px-2 rounded-full border-2 border-[#D7E2EA]/60 bg-transparent text-[#D7E2EA] font-medium uppercase tracking-wider text-xs sm:text-sm cursor-pointer hover:bg-[#D7E2EA]/10">Logout</button>
+          )}
         </nav>
       </FadeIn>
 
@@ -48,7 +50,7 @@ export default function HeroSection() {
 
       <FadeIn delay={0.25} y={20}>
         <div className="flex justify-between items-start gap-3 px-6 md:px-10 mt-3">
-          <div className={chip + ' normal-case tracking-wide text-xs sm:text-sm'}>{greet()}, <b>{USER_NAME}</b> 👋</div>
+          <div className={chip + ' normal-case tracking-wide text-xs sm:text-sm'}>{greet()}, <b>{userName || 'there'}</b> 👋</div>
           <div className="flex flex-col items-end gap-2">
             <div className={chip}><Wifi size={14} /> {online ? 'Online' : 'Offline'}</div>
             <div className={chip}><Cloud size={14} /> {model}</div>

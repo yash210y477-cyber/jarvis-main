@@ -3,7 +3,7 @@ import { usePolling } from '../lib/usePolling';
 import { Brain, Trash2, Check } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
-import { MODELS } from '../config';
+
 import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, type ChatLine, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
 
 const Head = ({ children }: { children: ReactNode }) => (
@@ -62,30 +62,30 @@ function Memory() {
       <Head>Memory</Head>
       <div className={box}>
         <div className="flex gap-3 mb-4">
-          <input value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Tell Jarvis something to remember, then press Enter..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/50" />
+          <input value={t} aria-label="New memory note" onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Tell Jarvis something to remember, then press Enter..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/70" />
         </div>
 
         {offline && <p className="font-light opacity-70 mb-3">Backend not reachable — memory needs it running.</p>}
 
         {facts.length > 0 && (
-          <p className="font-medium uppercase tracking-widest text-xs opacity-50 mb-2">Learned in chat</p>
+          <p className="font-medium uppercase tracking-widest text-xs opacity-70 mb-2">Learned in chat</p>
         )}
         {facts.map((f) => (
           <div key={f.key} className="flex justify-between items-center gap-3 py-3 border-t border-[#D7E2EA]/15 font-light">
             <span><span className="opacity-60">{f.key.replace(/_/g, ' ')}:</span> {f.value}</span>
-            <button aria-label={`Forget ${f.key}`} onClick={() => forgetFact(f.key)} className="bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70"><Trash2 size={16} /></button>
+            <button aria-label={`Forget ${f.key}`} onClick={() => forgetFact(f.key)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70"><Trash2 size={16} /></button>
           </div>
         ))}
 
         {notes.length === 0 && facts.length === 0 && <p className="font-light opacity-60 flex items-center gap-2"><Brain size={16} /> Nothing remembered yet.</p>}
         {notes.map((n, i) => (
           <div key={i} className="flex justify-between items-center gap-3 py-3 border-t border-[#D7E2EA]/15 font-light">
-            <span>{n}</span><button aria-label="Forget" onClick={() => forgetNote(i)} className="bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70"><Trash2 size={16} /></button>
+            <span>{n}</span><button aria-label="Forget" onClick={() => forgetNote(i)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70"><Trash2 size={16} /></button>
           </div>
         ))}
 
         <div className="mt-6">
-          <p className="font-medium uppercase tracking-widest text-xs opacity-50 mb-2">Past chats</p>
+          <p className="font-medium uppercase tracking-widest text-xs opacity-70 mb-2">Past chats</p>
           {chats.length === 0 && <p className="font-light opacity-60">No earlier conversations yet.</p>}
           {chats.map((c) => (
             <div key={c.id} className="border-t border-[#D7E2EA]/15">
@@ -94,7 +94,7 @@ function Memory() {
                   <span className="break-words"><span className="opacity-60">{c.date} — </span>{c.title}</span>
                   <span className="text-xs opacity-50 shrink-0">{c.messages} msgs</span>
                 </button>
-                <button aria-label={`Delete chat ${c.title}`} onClick={() => forgetChat(c.id)} className="bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70 shrink-0"><Trash2 size={16} /></button>
+                <button aria-label={`Delete chat ${c.title}`} onClick={() => forgetChat(c.id)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70 shrink-0"><Trash2 size={16} /></button>
               </div>
               {openChat === c.id && (
                 <div className="flex flex-col gap-2 pb-4 text-sm font-light">
@@ -116,12 +116,12 @@ function Memory() {
 }
 
 function Models() {
-  const { model, setModel } = useJarvis();
+  const { model, setModel, models } = useJarvis();
   return (
     <div id="models" className="mb-24 sm:mb-32">
       <Head>Models</Head>
       <div className={box + ' flex flex-wrap gap-3 justify-center'}>
-        {MODELS.map((m) => (
+        {models.map((m) => (
           <button key={m} onClick={() => setModel(m)} className={ghost + (model === m ? ' bg-[#D7E2EA]/20' : '')}>{model === m && <Check size={14} className="inline mr-2" />}{m}</button>
         ))}
       </div>

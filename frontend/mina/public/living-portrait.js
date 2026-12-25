@@ -401,7 +401,16 @@
       const take = async n => { const img = await load(n); if (img) upload(n, img); };
       await take('closed'); await take('half');
       const names = Object.keys(IDS).filter(n => !['rest', 'closed', 'half'].includes(n));
-      let i = 0;
-      await Promise.all(Array.from({length: 6}, async () => { while (i < names.length) await take(names[i++]); }));
+      // The other expressions load only after the page is idle, so the first
+      // screen does not download dozens of pictures at once.
+      const loadRest = async () => {
+        let i = 0;
+        await Promise.all(Array.from({length: 6}, async () => { while (i < names.length) await take(names[i++]); }));
+      };
+      const later = () => {
+        if ('requestIdleCallback' in window) requestIdleCallback(() => loadRest(), {timeout: 6000});
+        else setTimeout(loadRest, 2500);
+      };
+      if (document.readyState === 'complete') later(); else addEventListener('load', later, {once: true});
     })();
   })();
