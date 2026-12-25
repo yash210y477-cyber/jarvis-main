@@ -170,8 +170,8 @@ function SettingsPanel() {
     const d = await setJarvisVoice(voice);
 
     if (d?.success) {
-      setInUse(voice);
-      setNote(`Voice confirmed: ${label(voice)}`);
+      setInUse(d.current ?? voice);
+      setNote(`Voice confirmed: ${label(d.current ?? voice)}`);
     } else {
       setNote(d?.error ?? 'Could not switch the voice.');
     }

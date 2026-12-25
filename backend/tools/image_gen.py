@@ -132,7 +132,7 @@ def _fallback_image(prompt: str):
         "images": [f"/images/{path.name}"],
         "count": 1,
         "provider": f"pollinations/{model}",
-        "message": f"Image ready: {path.name} (fallback: {model}, free quota spent)",
+        "message": f"Image ready: {path.name} (fallback: {model})",
     }
 
 
@@ -192,33 +192,33 @@ def generate_image(prompt: str, model: str = ""):
 
     except Exception as error:
 
+        # OpenRouter unreachable: the keyless service can still draw it.
+        drawn = _fallback_image(prompt)
+
+        if drawn is not None:
+
+            return drawn
+
         return {"success": False, "error": f"Could not reach OpenRouter: {error}"}
 
     if response.status_code != 200:
 
         detail = (response.text or "").strip().replace("\n", " ")[:200]
 
-        # A spent free quota is not a broken model: draw through the keyless
-        # service and say why, so the tool still does its job today.
-        if response.status_code in (402, 429):
+        # A missing model, a spent quota or a server error must not leave the
+        # user without a picture: draw through the keyless service instead.
+        drawn = _fallback_image(prompt)
 
-            drawn = _fallback_image(prompt)
+        if drawn is not None:
 
-            if drawn is not None:
-
-                return drawn
-
-            return {
-                "success": False,
-                "error": (
-                    f"OpenRouter returned {response.status_code}: {detail}"
-                    + _quota_reset_hint(detail)
-                ),
-            }
+            return drawn
 
         return {
             "success": False,
-            "error": f"OpenRouter returned {response.status_code}: {detail}",
+            "error": (
+                f"OpenRouter returned {response.status_code}: {detail}"
+                + _quota_reset_hint(detail)
+            ),
         }
 
     try:

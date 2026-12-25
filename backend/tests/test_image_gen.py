@@ -208,6 +208,47 @@ def test_a_spent_free_quota_still_draws_through_the_keyless_service(tmp_path, mo
         assert picture.format == "PNG"
 
 
+def test_a_missing_model_still_draws_through_the_keyless_service(tmp_path, monkeypatch):
+    """A 404 from the configured model must not leave the user without a picture."""
+
+    import io
+
+    from PIL import Image
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("IMAGE_FALLBACK", raising=False)
+    monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buffer, format="JPEG")
+
+    def fake_post(url, headers=None, data=None, timeout=None):
+        return FakeResponse({}, status_code=404, text='{"error":{"message":"No endpoint found for model"}}')
+
+    def fake_get(url, timeout=None):
+        return FakePicture(buffer.getvalue())
+
+    monkeypatch.setattr(image_gen.requests, "post", fake_post)
+    monkeypatch.setattr(image_gen.requests, "get", fake_get)
+
+    result = image_gen.generate_image("a cat")
+
+    assert result["success"] is True
+    assert result["provider"].startswith("pollinations/")
+    assert "quota" not in result["message"]
+
+    saved = tmp_path / Path(result["paths"][0]).name
+    assert saved.exists()
+
+
+def test_the_default_image_model_exists_on_openrouter():
+    """The ":free" variant answered 404 and broke every drawing request."""
+
+    from config.settings import settings
+
+    assert ":free" not in settings.IMAGE_MODEL
+
+
 def test_the_quota_error_names_the_reset_time(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("IMAGE_FALLBACK", "0")

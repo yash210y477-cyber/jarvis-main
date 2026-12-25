@@ -173,12 +173,12 @@ MEMBER_BLOCKED_PREFIXES = (
     "/telegram-call/",
 )
 
+# The voice picker and the browser audio work for every account; only the
+# sound of the main account's PC stays with the main account.
 MEMBER_BLOCKED_PATHS = {
     "/voice",
     "/voice/say",
     "/voice/stop",
-    "/voice/voice",
-    "/voice/preview",
 }
 
 

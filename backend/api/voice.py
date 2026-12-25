@@ -1,10 +1,17 @@
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+import asyncio
+import hashlib
+import os
+import uuid
+from pathlib import Path
 
-from config.caller import caller_name
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse, Response
+
+from config.caller import caller_name, is_owner
 from config.settings import settings
 from controllers.command_controller import CommandController
 from remote.device_bridge import BRIDGE, call_on_device
+from voice import preference, speech
 from voice.engine import VoiceEngine
 
 router = APIRouter()
@@ -30,6 +37,70 @@ DEFAULT = {
 }
 
 
+# -----------------------------
+# SPOKEN AUDIO FOR THE BROWSER
+# -----------------------------
+
+def _cache_folder() -> Path:
+    """Where spoken clips wait, so a repeated line plays at once."""
+
+    from memory.storage import data_dir
+
+    folder = Path(data_dir()) / "tts_cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+async def _render_audio(path: Path, text: str, voice_name: str) -> None:
+    """Make one MP3 with the neural voice; no sound card is needed."""
+
+    import edge_tts
+
+    communicate = edge_tts.Communicate(text=text, voice=voice_name)
+    await communicate.save(str(path))
+
+
+def _mp3_piece(text: str, voice_name: str) -> bytes:
+    """The MP3 for one line in one voice, made once and kept."""
+
+    key = hashlib.md5(f"{voice_name}:{text}".encode("utf-8")).hexdigest()
+    path = _cache_folder() / f"{key}.mp3"
+
+    if not path.is_file() or path.stat().st_size < 1024:
+
+        failure = None
+
+        # The speech service sometimes drops a request; one retry is enough.
+        for _ in range(3):
+
+            temp = path.with_name(f"{key}.{uuid.uuid4().hex}.tmp")
+
+            try:
+
+                asyncio.run(_render_audio(temp, text, voice_name))
+
+                if temp.is_file() and temp.stat().st_size >= 1024:
+
+                    os.replace(temp, path)
+                    failure = None
+                    break
+
+                failure = RuntimeError("The speech service sent no audio.")
+
+            except Exception as error:
+
+                failure = error
+
+            finally:
+
+                temp.unlink(missing_ok=True)
+
+        if failure is not None:
+            raise failure
+
+    return path.read_bytes()
+
+
 @router.post("/voice")
 def voice_command():
     """Record one utterance, transcribe it and run the command."""
@@ -51,24 +122,27 @@ def voice_command():
 
 @router.get("/voice/options")
 def voice_options():
-    """The six voices Settings offers, plus the one in use."""
+    """The six voices Settings offers, plus the one this account picked."""
 
     return {
         "success": True,
-        "current": voice.tts.voice,
-        "default": voice.tts.default_voice,
+        "current": preference.current(),
+        "default": preference.DEFAULT,
+        "voice": preference.resolve(),
         "voices": [DEFAULT] + list(settings.VOICE_OPTIONS),
     }
 
 
 @router.post("/voice/voice")
 def set_voice(data: dict):
-    """Pick one of the offered voices; it is used from the next sentence."""
+    """Pick one of the offered voices for this account; used from the next sentence."""
 
     wanted = (data.get("voice") or "").strip()
-    allowed = {"default"} | {item["id"] for item in settings.VOICE_OPTIONS}
 
-    if wanted not in allowed:
+    try:
+        saved = preference.save(wanted)
+
+    except ValueError:
 
         return {
             "success": False,
@@ -84,14 +158,68 @@ def set_voice(data: dict):
 
             return result
 
-    return {"success": True, "current": voice.tts.set_voice(wanted)}
+    if is_owner():
+
+        voice.tts.set_voice(preference.resolve(saved))
+
+    return {"success": True, "current": saved, "voice": preference.resolve(saved)}
+
+
+@router.post("/voice/audio")
+def voice_audio(data: dict):
+    """A spoken line as MP3, so any browser plays the voice picked in Settings.
+
+    This runs on the server, so a chosen voice works on a public deploy even
+    when no PC agent is connected.
+    """
+
+    text = (data.get("text") or "").strip()[:1500]
+
+    if not text:
+
+        return JSONResponse(
+            status_code=400,
+            content={"success": False, "error": "Nothing to say."},
+        )
+
+    name = preference.resolve(data.get("voice") or "")
+    pieces = speech.plan(text, name, speech.HINDI_MALE, speech.HINDI_FEMALE)
+
+    if not pieces:
+
+        return JSONResponse(
+            status_code=400,
+            content={"success": False, "error": "Nothing to say."},
+        )
+
+    try:
+
+        audio = b"".join(
+            _mp3_piece(chunk, voice_name) for voice_name, chunk in pieces
+        )
+
+    except Exception as error:
+
+        return JSONResponse(
+            status_code=502,
+            content={
+                "success": False,
+                "error": f"Could not make the voice audio: {error}",
+            },
+        )
+
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.post("/voice/preview")
 def preview_voice(data: dict):
     """Say a sample line in a voice, so the choice can be heard first."""
 
-    wanted = (data.get("voice") or voice.tts.voice).strip()
+    wanted = (data.get("voice") or preference.current()).strip()
     allowed = {"default"} | {item["id"] for item in settings.VOICE_OPTIONS}
 
     if wanted not in allowed:
@@ -111,7 +239,7 @@ def preview_voice(data: dict):
     previous = voice.tts.voice
 
     try:
-        voice.tts.set_voice(wanted)
+        voice.tts.set_voice(preference.resolve(wanted))
         voice.tts.speak(text)
     except Exception as error:
         return {"success": False, "error": str(error)}
@@ -134,8 +262,8 @@ def say(data: dict):
     if BRIDGE.online():
         return call_on_device("say", timeout=20, text=text[:1500])
 
-    # A public server with no agent cannot speak; tell the page so it can use
-    # the browser voice on the user's computer instead.
+    # A public server with no agent cannot speak; tell the page so it can play
+    # the chosen voice in the browser instead.
     if settings.PASSWORD:
         return JSONResponse(
             status_code=503,
@@ -146,6 +274,7 @@ def say(data: dict):
         )
 
     try:
+        voice.tts.set_voice(preference.resolve())
         voice.tts.speak(text[:1500])
     except Exception as error:
         return {"success": False, "error": str(error)}

@@ -132,16 +132,34 @@ export async function setLanguage(mode: string) {
 // ---- the six voices offered in Settings ----
 export type Voice = { id: string; name: string; gender: string; accent: string };
 
+// The voice this page last saw as chosen; the browser audio and the browser
+// voice fallback both use it.
+let activeVoice = '';
+
 export async function getVoices(): Promise<{ voices: Voice[]; current: string } | null> {
-  try { const r = await fetch(`${API}/voice/options`); const d = await r.json(); return d.success ? { voices: d.voices ?? [], current: d.current ?? '' } : null; }
-  catch { return null; }
+  try {
+    const r = await fetch(`${API}/voice/options`);
+    const d = await r.json();
+    if (!d.success) return null;
+    if (d.current) activeVoice = d.current;
+    return { voices: d.voices ?? [], current: d.current ?? '' };
+  } catch { return null; }
 }
 
 export async function setJarvisVoice(voice: string) {
-  try { return await post('/voice/voice', { voice }); } catch { return { success: false, error: 'Backend is not running.' }; }
+  try {
+    const d = await post('/voice/voice', { voice });
+    if (d?.success) activeVoice = d.current ?? voice;
+    return d;
+  } catch { return { success: false, error: 'Backend is not running.' }; }
 }
 
 export async function previewVoice(voice: string) {
+  // The server makes the sample in the picked voice, so it works on any
+  // device; the PC speaker path is only a fallback.
+  if (await playVoiceAudio('Hello. I am Jarvis, your personal assistant. This is how I sound.', voice)) {
+    return { success: true, voice };
+  }
   try { return await post('/voice/preview', { voice }); } catch { return { success: false, error: 'Backend is not running.' }; }
 }
 export async function launchApp(app: string): Promise<string> {
@@ -155,27 +173,66 @@ export async function getStats(): Promise<Stats | null> {
 // ---- speaking: drives Mina's mouth through the engine hook ----
 const faceSpeak = (on: boolean) => (window as any).__faceSpeak?.(on);
 let token = 0, timer = 0;
+let currentAudio: HTMLAudioElement | null = null;
+function silenceAudio() {
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+}
 export function stopSpeaking() {
   token++;
   window.clearTimeout(timer);
+  silenceAudio();
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   stopBackendVoice();
   faceSpeak(false);
 }
+
+// The server speaks a line in the voice picked in Settings; the page plays
+// that MP3, so a public site needs no device agent for the chosen voice.
+async function playVoiceAudio(text: string, voice: string, t = token, set?: (on: boolean) => void): Promise<boolean> {
+  try {
+    const r = await fetch(`${API}/voice/audio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify({ text, voice }) });
+    if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) return false;
+    const url = URL.createObjectURL(await r.blob());
+    if (t !== token) { URL.revokeObjectURL(url); return true; }
+    const audio = new Audio(url);
+    currentAudio = audio;
+    const done = () => { if (currentAudio === audio) currentAudio = null; URL.revokeObjectURL(url); set?.(false); };
+    audio.onended = done;
+    audio.onerror = done;
+    await audio.play();
+    return true;
+  } catch { return false; }
+}
+
+// Last resort: the browser voice, pitched by the accent of the picked voice.
+function browserVoice(id: string): SpeechSynthesisVoice | null {
+  if (!('speechSynthesis' in window)) return null;
+  const list = speechSynthesis.getVoices();
+  const lang = id === 'default' || !id ? 'en-US' : id.split('-').slice(0, 2).join('-');
+  return list.find((v) => v.lang.toLowerCase() === lang.toLowerCase())
+    ?? list.find((v) => v.lang.toLowerCase().startsWith('en'))
+    ?? null;
+}
+
 export function say(text: string, voice: boolean, cb: (on: boolean) => void = () => {}) {
   const t = ++token; window.clearTimeout(timer);
   const set = (on: boolean) => { if (t !== token) return; faceSpeak(on); cb(on); };
   if ('speechSynthesis' in window) speechSynthesis.cancel();
+  silenceAudio();
   const line = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim();
   if (!voice || !line) { set(true); timer = window.setTimeout(() => set(false), Math.min(8000, 800 + text.length * 50)); return; }
-  // The confirmed voice lives in the backend engine; the browser voice is only
-  // a fallback for when the backend is not running.
+  // The confirmed voice lives in the backend engine; the browser audio and
+  // the browser voice are fallbacks for when the PC speaker is not connected.
   set(true);
-  sayOnBackend(line).then((ok) => {
+  sayOnBackend(line).then(async (ok) => {
     if (t !== token) return;
     if (ok) { set(false); return; }
+    if (await playVoiceAudio(line, activeVoice, t, set)) return;
+    if (t !== token) return;
     if ('speechSynthesis' in window) {
       const u = new SpeechSynthesisUtterance(line);
+      const pick = browserVoice(activeVoice);
+      if (pick) u.voice = pick;
       u.onend = () => set(false); u.onerror = () => set(false);
       speechSynthesis.speak(u);
     } else set(false);
