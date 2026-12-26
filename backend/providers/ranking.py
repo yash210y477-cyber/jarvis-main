@@ -1,9 +1,8 @@
 """Which free model answers first — measured, not guessed.
 
-``scripts/rank_models.py`` asks every reachable free model a few checkable
-questions and writes ``data/model_ranking.json``: quality first, then speed.
-This module hands that order to the provider manager and to the vision
-fallback. Without a fresh ranking file the static defaults are used.
+``data/model_ranking.json`` holds a measured order: quality first, then
+speed. This module hands that order to the provider manager. Without a fresh
+ranking file the default provider order is used.
 """
 
 import json

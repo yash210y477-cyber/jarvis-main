@@ -195,12 +195,15 @@ export async function streamLocal(opts: {
 
 export type AIModel = { id: string; label: string; free?: boolean };
 
-async function providerError(r: Response, provider: ProviderId): Promise<AIError> {
+// A provider error must never print the user's key, even if the reply echoes it.
+const hideKey = (text: string, key: string) => (key ? text.split(key).join('***') : text);
+
+async function providerError(r: Response, provider: ProviderId, key = ''): Promise<AIError> {
   let detail = '';
   let code = '';
   try {
     const j = await r.json();
-    detail = String(j?.error?.message || j?.message || '').slice(0, 200);
+    detail = hideKey(String(j?.error?.message || j?.message || ''), key).slice(0, 200);
     code = String(j?.error?.status || j?.error?.type || j?.error?.code || '');
   } catch { /* no JSON body */ }
   const name = providerInfo(provider).name;
@@ -239,17 +242,17 @@ export async function listModels(provider: ProviderId, key: string, signal?: Abo
   let r: Response;
   try {
     if (provider === 'gemini') {
-      r = await fetch(`${GEMINI_BASE}/models?pageSize=200`, { headers: { 'x-goog-api-key': clean }, signal });
+      r = await fetch(`${GEMINI_BASE}/models?pageSize=200`, { headers: { 'x-goog-api-key': clean }, signal, cache: 'no-store' });
     } else if (provider === 'groq') {
-      r = await fetch(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${clean}` }, signal });
+      r = await fetch(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${clean}` }, signal, cache: 'no-store' });
     } else {
-      r = await fetch(`${OPENROUTER_BASE}/models`, { headers: { Authorization: `Bearer ${clean}` }, signal });
+      r = await fetch(`${OPENROUTER_BASE}/models`, { headers: { Authorization: `Bearer ${clean}` }, signal, cache: 'no-store' });
     }
   } catch (e) {
     if ((e as any)?.name === 'AbortError') throw e;
     throw networkError(provider);
   }
-  if (!r.ok) throw await providerError(r, provider);
+  if (!r.ok) throw await providerError(r, provider, clean);
   const d = await r.json().catch(() => ({}) as any);
   if (provider === 'gemini') {
     return ((d.models || []) as any[])
@@ -313,16 +316,17 @@ export async function streamOnline(opts: {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(body),
         signal: opts.signal,
+        cache: 'no-store',
       });
     } catch (e) {
       if ((e as any)?.name === 'AbortError') throw e;
       throw networkError(opts.provider);
     }
-    if (!r.ok) throw await providerError(r, opts.provider);
+    if (!r.ok) throw await providerError(r, opts.provider, key);
     await readSSE(r, (data) => {
       let obj: any;
       try { obj = JSON.parse(data); } catch { return; }
-      if (obj?.error) throw new AIError(`Gemini error: ${String(obj.error.message || '').slice(0, 160)}`);
+      if (obj?.error) throw new AIError(`Gemini error: ${hideKey(String(obj.error.message || ''), key).slice(0, 160)}`);
       const parts = obj?.candidates?.[0]?.content?.parts;
       const text = Array.isArray(parts) ? parts.map((p: any) => p?.text || '').join('') : '';
       if (text) opts.onDelta(text);
@@ -358,17 +362,18 @@ export async function streamOnline(opts: {
       headers,
       body: JSON.stringify(body),
       signal: opts.signal,
+      cache: 'no-store',
     });
   } catch (e) {
     if ((e as any)?.name === 'AbortError') throw e;
     throw networkError(opts.provider);
   }
-  if (!r.ok) throw await providerError(r, opts.provider);
+  if (!r.ok) throw await providerError(r, opts.provider, key);
   await readSSE(r, (data) => {
     if (data === '[DONE]') return;
     let obj: any;
     try { obj = JSON.parse(data); } catch { return; }
-    if (obj?.error) throw new AIError(`${providerInfo(opts.provider).name} error: ${String(obj.error.message || '').slice(0, 160)}`);
+    if (obj?.error) throw new AIError(`${providerInfo(opts.provider).name} error: ${hideKey(String(obj.error.message || ''), key).slice(0, 160)}`);
     const piece = obj?.choices?.[0]?.delta?.content;
     if (typeof piece === 'string' && piece) opts.onDelta(piece);
   });

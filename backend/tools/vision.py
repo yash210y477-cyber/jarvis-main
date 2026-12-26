@@ -1,39 +1,17 @@
-"""Look at a picture with z.ai's free vision model.
+"""Screen reading is off: this app uses no server AI key.
 
-Screen reading runs on the user's own PC through the device agent, which uses
-the PC's own key. The public server needs no vision key: when there is none it
-says so plainly instead of asking for a key.
+Only the browser chat works with an AI model: Local (Ollama on the user's own
+PC) or Online (the user's own API key). The server has no vision model and no
+server key, so no screenshot is sent anywhere.
 """
 
-import logging
-import os
-
-from providers.zai import ZaiProvider
-
-logger = logging.getLogger(__name__)
+MESSAGE = (
+    "Screen reading is off. This app uses no server AI key. "
+    "Use Local (Ollama) or your own API key in Chat."
+)
 
 
 def see(question: str, image_path: str) -> dict:
-    """Ask about an image with the free z.ai vision model."""
+    """Answer for a picture: always off, because no server key is used."""
 
-    if not (os.getenv("ZAI_API_KEY") or "").strip():
-
-        return {
-            "success": False,
-            "error": (
-                "Screen reading is off on this server because it has no vision key. "
-                "Connect the device agent on your own PC to read your screen there."
-            ),
-        }
-
-    first = ZaiProvider().see(question, image_path)
-
-    if first.get("success"):
-
-        return first
-
-    error = str(first.get("error") or "The vision model did not answer.")
-
-    logger.info("z.ai vision failed: %s", error[:120])
-
-    return {"success": False, "error": error}
+    return {"success": False, "error": MESSAGE}

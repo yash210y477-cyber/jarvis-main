@@ -103,17 +103,13 @@ npm run build      :: output in dist/
 ## Environment variables
 
 Backend variables live in `backend\.env` (start from `backend\.env.example`).
-The server needs no AI key. Chat runs in the browser: Local (Ollama) or Online
-with the user's own API key. Drawing uses a keyless image service. The server
-provider keys below are optional and only for local PC extras; every feature
-degrades with a friendly message when its settings are missing.
+The server uses no AI provider key at all. `GROQ_API_KEY`, `OPENROUTER_API_KEY`,
+`ZAI_API_KEY` and `ANTHROPIC_API_KEY` are ignored by the app, even if they are
+still set. Chat runs in the browser: Local (Ollama) or Online with the user's
+own API key. Drawing uses a keyless image service.
 
 | Variable | Purpose |
 | --- | --- |
-| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` | Optional local PC: Groq provider |
-| `GROQ_STT`, `GROQ_STT_MODEL`, `GROQ_STT_TIMEOUT` | Optional local PC: phone calls transcribe on Groq Whisper (~0.5s), local model as fallback |
-| `OPENROUTER_API_KEY` | Optional local PC: OpenRouter provider |
-| `ZAI_API_KEY`, `ZAI_MODEL` | Optional local PC: z.ai screen reading and vision |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `ENABLE_OLLAMA` | Local model, no API key |
 | `JARVIS_LOCAL_TOKEN` | Require `X-Jarvis-Token` on state-changing requests |
 | `JARVIS_PUBLIC_ORIGINS` | Comma-separated UI origins allowed without the token (a published frontend) |
@@ -153,6 +149,9 @@ cd backend
 - CORS allows local UI origins only, and cross-site state-changing requests are
   rejected.
 - Online API keys stay in the browser; they are never sent to the server, logs or database.
+- Server responses carry a strict Content-Security-Policy, nosniff, frame-deny,
+  no-referrer and a permissions policy that only allows the microphone on the page.
+- Login is limited to 10 failed tries per IP in 10 minutes.
 - Set `JARVIS_LOCAL_TOKEN` if other local processes should not be able to drive
   the assistant.
 

@@ -2,6 +2,8 @@
 
 import base64
 import hmac
+import threading
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -68,6 +70,38 @@ def identity_from_request(request: Request):
     return None
 
 
+# A simple brake on password guessing: 10 failed tries per IP in 10 minutes.
+ATTEMPT_LIMIT = 10
+ATTEMPT_WINDOW = 600
+_attempts: dict[str, list[float]] = {}
+_attempts_lock = threading.Lock()
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
+
+
+def _too_many_failures(ip: str) -> bool:
+    now = time.time()
+    with _attempts_lock:
+        recent = [stamp for stamp in _attempts.get(ip, []) if now - stamp < ATTEMPT_WINDOW]
+        _attempts[ip] = recent
+        return len(recent) >= ATTEMPT_LIMIT
+
+
+def _record_failure(ip: str) -> None:
+    with _attempts_lock:
+        _attempts.setdefault(ip, []).append(time.time())
+
+
+def _clear_failures(ip: str) -> None:
+    with _attempts_lock:
+        _attempts.pop(ip, None)
+
+
 def _member_memory(scope: str):
     from memory.memory import Memory
     from memory.storage import Storage, data_dir
@@ -94,6 +128,17 @@ def login_page():
 
 @router.post("/auth/login")
 def login(data: dict, request: Request):
+    ip = _client_ip(request)
+
+    if _too_many_failures(ip):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "success": False,
+                "error": "Too many failed attempts. Wait a few minutes and try again.",
+            },
+        )
+
     username = users.clean_username(data.get("username"))
     password = str(data.get("password") or "")
 
@@ -107,17 +152,20 @@ def login(data: dict, request: Request):
 
     # The main account logs in with the server password and keeps the old data.
     if server_password and hmac.compare_digest(password, server_password):
+        _clear_failures(ip)
         token = users.create_session(username, "")
         response = JSONResponse({"success": True, "username": username, "owner": True})
         set_session_cookie(response, request, token)
         return response
 
     if not users.verify_user(username, password):
+        _record_failure(ip)
         return JSONResponse(
             status_code=401,
             content={"success": False, "error": "Wrong username or password."},
         )
 
+    _clear_failures(ip)
     scope = users.scope_for(username)
     token = users.create_session(username, scope)
     response = JSONResponse({"success": True, "username": username, "owner": False})

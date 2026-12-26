@@ -1,9 +1,5 @@
-import base64
 from pathlib import Path
 
-import pytest
-
-from providers.zai import ZaiProvider
 from tools import local_intents, screen_reader
 
 
@@ -89,112 +85,18 @@ def test_capture_failure_is_reported(monkeypatch):
     assert "no display" in result["error"]
 
 
-class FakeMessage:
-    def __init__(self, content):
-        self.content = content
-        self.tool_calls = None
+def test_vision_never_uses_a_server_key(monkeypatch):
+    """Even if server keys sit in the env, vision stays off."""
 
+    from tools import vision
 
-class FakeClient:
-    def __init__(self, working_model):
-        self.working_model = working_model
-        self.payloads = []
+    monkeypatch.setenv("ZAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
-        class Completions:
-            def __init__(self, outer):
-                self.outer = outer
-
-            def create(self, **kwargs):
-                self.outer.payloads.append(kwargs)
-
-                if kwargs["model"] != self.outer.working_model:
-                    raise RuntimeError("model not available")
-
-                reply = type("Reply", (), {})()
-                reply.choices = [
-                    type("Choice", (), {"message": FakeMessage("Two windows open.")})()
-                ]
-                reply.model = kwargs["model"]
-
-                return reply
-
-        self.chat = type("Chat", (), {})()
-        self.chat.completions = Completions(self)
-
-
-@pytest.fixture(autouse=True)
-def clean_slow_note():
-    from providers import zai
-
-    zai.reset_state()
-
-    yield
-
-    zai.reset_state()
-
-
-def build_vision_provider(tmp_path, working="glm-4.6v-flash"):
-    image = tmp_path / "shot.jpg"
-    image.write_bytes(b"fake-jpeg")
-
-    provider = ZaiProvider.__new__(ZaiProvider)
-
-    provider.provider_name = "zai"
-    provider.api_key = "test-key"
-    provider.model = "glm-4.7-flash"
-    provider.client = FakeClient(working)
-
-    return provider, str(image)
-
-
-def test_see_sends_the_image_as_a_data_url(tmp_path):
-    provider, image = build_vision_provider(tmp_path)
-
-    result = provider.see("what is on my screen?", image)
-
-    assert result["success"] is True
-    assert result["answer"] == "Two windows open."
-
-    payload = provider.client.payloads[0]
-    content = payload["messages"][0]["content"]
-
-    assert content[0]["text"] == "what is on my screen?"
-    assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
-
-    assert base64.b64decode(content[1]["image_url"]["url"].split(",", 1)[1]) == b"fake-jpeg"
-
-
-def test_see_never_falls_back_to_a_paid_vision_model(tmp_path):
-    provider, image = build_vision_provider(tmp_path, working="glm-4.6v")
-
-    result = provider.see("summarize this page", image)
+    result = vision.see("what is this", "any-image.png")
 
     assert result["success"] is False
-
-    asked = [payload["model"] for payload in provider.client.payloads]
-
-    assert asked == ["glm-4.6v-flash"], "a paid vision model was asked"
-
-
-def test_see_asks_only_the_free_vision_model(tmp_path):
-    provider, image = build_vision_provider(tmp_path)
-
-    result = provider.see("what is on my screen?", image)
-
-    assert result["success"] is True
-
-    asked = [payload["model"] for payload in provider.client.payloads]
-
-    assert asked == ["glm-4.6v-flash"]
-
-
-def test_see_without_a_key_reports_it(monkeypatch, tmp_path):
-    monkeypatch.delenv("ZAI_API_KEY", raising=False)
-
-    provider = ZaiProvider()
-
-    assert provider.health() is False
-    assert provider.see("hi", str(tmp_path / "x.png"))["success"] is False
+    assert "no server AI key" in result["error"]
 
 
 def test_a_failed_vision_model_says_so_plainly(monkeypatch, tmp_path):

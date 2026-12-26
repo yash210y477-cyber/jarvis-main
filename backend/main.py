@@ -15,6 +15,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from brain.brain import Brain
 from api.auth import (
@@ -71,8 +72,8 @@ async def password_guard(request, call_next):
     if not password or path == "/health":
         return await call_next(request)
 
-    # The login page and its API are the way in.
-    if path == "/login" or path.startswith("/auth/"):
+    # The login page, its script and its API are the way in.
+    if path == "/login" or path.startswith("/auth/") or path.startswith("/static/"):
         return await call_next(request)
 
     identity = identity_from_request(request)
@@ -147,6 +148,53 @@ async def origin_guard(request, call_next):
     return await call_next(request)
 
 
+# The page may connect only to itself, the user's local Ollama and the three
+# Online providers the user picks in Chat. No other script may run on the page.
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: blob: https:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self' http://localhost:11434 http://127.0.0.1:11434 "
+    "https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """Add browser security headers to every response."""
+
+    response = await call_next(request)
+
+    response.headers["Content-Security-Policy"] = CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = (
+        "camera=(), geolocation=(), payment=(), microphone=(self)"
+    )
+
+    proto = (
+        request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+    ).split(",")[0].strip().lower()
+
+    if proto == "https":
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
+
+    if request.url.path.startswith(("/auth/", "/memory", "/chats", "/voice")):
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
+
+
 # Voice API
 app.include_router(voice_router)
 
@@ -158,6 +206,13 @@ app.include_router(files_router)
 
 # Reply language choice
 app.include_router(preferences_router)
+
+# The login page script. It is a file, not inline code, so the strict CSP
+# lets it run without weakening script-src.
+STATIC_DIR = Path(__file__).parent / "static"
+
+if STATIC_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 MEMORY_FILE = Path(__file__).parent / "data" / "memory.json"
 

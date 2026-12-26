@@ -282,7 +282,10 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     } catch (e: any) {
       if (e?.name === 'AbortError') stopped = true;
       else if (e instanceof AIError) failure = e;
-      else failure = new AIError('Something went wrong while getting the reply.', String(e?.message || e || '').slice(0, 160));
+      else {
+        const raw = String(e?.message || e || '').slice(0, 160);
+        failure = new AIError('Something went wrong while getting the reply.', key ? raw.split(key).join('***') : raw);
+      }
     }
 
     abortRef.current = null;

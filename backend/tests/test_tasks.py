@@ -1,5 +1,5 @@
-
 from brain import tasks
+from config.settings import settings
 from providers.manager import AIManager
 
 
@@ -38,93 +38,48 @@ class FakeProvider:
 def build_manager():
     manager = AIManager.__new__(AIManager)
 
-    manager.providers = [
-        FakeProvider("zai", "zai answer"),
-        FakeProvider("groq", "groq answer"),
-        FakeProvider("openrouter", "openrouter answer"),
-        FakeProvider("ollama", "local answer"),
-    ]
+    manager.providers = [FakeProvider("ollama", "local answer")]
 
     return manager
 
 
-def test_coding_prefers_groq_and_openrouter():
+def test_manager_chat_uses_the_local_provider():
     manager = build_manager()
 
     result = manager.chat("write a python function", task="coding")
 
-    assert result["provider"] == "groq"
+    assert result["provider"] == "ollama"
 
 
-def test_research_prefers_openrouter_and_asks_online():
+def test_only_the_local_provider_is_loaded_even_with_env_keys(monkeypatch):
+    """Server provider keys must do no work, even when they sit in the env."""
+
+    for name in (
+        "GROQ_API_KEY",
+        "OPENROUTER_API_KEY",
+        "ZAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    ):
+        monkeypatch.setenv(name, "secret-test-key")
+
+    names = [provider.name() for provider in AIManager().providers]
+
+    assert names == (["ollama"] if settings.ENABLE_OLLAMA else [])
+
+    for cloud in ("groq", "openrouter", "zai"):
+        assert cloud not in names
+
+
+def test_priority_has_no_cloud_or_vision_models(monkeypatch, tmp_path):
+    from providers import ranking
+
+    monkeypatch.setattr(ranking, "_file", lambda: tmp_path / "missing.json")
+
     manager = build_manager()
 
-    result = manager.chat("latest news about ai", task="research")
+    plan = manager.priority()
 
-    assert result["provider"] == "openrouter"
-
-    openrouter = manager.find("openrouter")
-
-    assert openrouter.asked[-1].endswith(":online")
-
-
-def test_a_chosen_provider_still_wins():
-    manager = build_manager()
-
-    result = manager.chat("write a python function", provider="openrouter", task="coding")
-
-    assert result["provider"] == "openrouter"
-
-
-def test_priority_list_runs_from_cloud_to_local():
-    from config.settings import settings
-
-    assert settings.PROVIDER_PRIORITY == [
-        "zai",
-        "openrouter",
-        "groq",
-        "ollama",
-    ]
-
-
-def test_zai_waits_behind_the_fast_keys_while_its_free_model_lags():
-    from providers import zai
-
-    manager = AIManager.__new__(AIManager)
-
-    manager.providers = [
-        FakeProvider("zai", "zai answer"),
-        FakeProvider("groq", "groq answer"),
-        FakeProvider("ollama", "local answer"),
-    ]
-
-    try:
-
-        # Normally z.ai keeps the top spot; its free model answers first.
-        assert manager.chat("hello")["provider"] == "zai"
-
-        # Once its free models are known to lag, the fast keys go first.
-        zai._mark_slow()
-
-        assert manager.chat("hello")["provider"] == "groq"
-
-        assert [p.name() for p in manager._behind_fast_keys(manager.providers)] == [
-            "groq",
-            "zai",
-            "ollama",
-        ]
-
-    finally:
-
-        zai.reset_state()
-
-
-def test_manager_keeps_the_priority_order():
-    from providers.manager import AIManager
-
-    assert [p.name() for p in AIManager().providers] == [
-        "zai",
-        "openrouter",
-        "groq",
-        "ollama",
-    ]
+    assert set(plan["tasks"]) == {"chat", "coding", "research", "vision"}
+    assert plan["tasks"]["vision"] == []
+    names = {row["provider"] for rows in plan["tasks"].values() for row in rows}
+    assert names <= {"ollama"}

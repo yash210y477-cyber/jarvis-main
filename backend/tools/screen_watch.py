@@ -91,18 +91,12 @@ class ScreenWatcher:
 
             return {"success": True, "watching": True, "message": "Already watching."}
 
-        from providers.zai import ZaiProvider
+        self.error = (
+            "Screen watching is off: this app uses no server AI key. "
+            "Use Local (Ollama) or your own API key in Chat."
+        )
 
-        provider = ZaiProvider()
-
-        if not provider.health():
-
-            self.error = (
-                "Screen watching is off on this server: it has no vision key. "
-                "Use the device agent on your own PC to watch your screen."
-            )
-
-            return {"success": False, "watching": False, "error": self.error}
+        return {"success": False, "watching": False, "error": self.error}
 
         self.error = ""
         self.running = True
@@ -250,9 +244,9 @@ class ScreenWatcher:
 
     def _ask(self, question: str, path: Path):
 
-        from providers.zai import ZaiProvider
+        from tools import vision
 
-        reply = ZaiProvider().see(question, str(path))
+        reply = vision.see(question, str(path))
 
         if not reply.get("success"):
 
@@ -270,8 +264,7 @@ class ScreenWatcher:
 
                 self.error = (
                     "Screen watch stopped: no free vision model could answer. "
-                    "Start the device agent on your own PC, then say "
-                    "\"watch my screen\" again."
+                    "Screen reading is off without a server AI key."
                 )
 
             return ""

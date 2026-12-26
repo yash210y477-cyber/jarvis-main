@@ -65,6 +65,62 @@ def test_priority_endpoint_returns_the_task_lists(monkeypatch):
     assert response.json() == plan
 
 
+def test_security_headers_are_set():
+
+    response = client.get("/health")
+
+    headers = response.headers
+
+    assert "default-src 'self'" in headers["content-security-policy"]
+    assert "script-src 'self'" in headers["content-security-policy"]
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["x-frame-options"] == "DENY"
+    assert headers["referrer-policy"] == "no-referrer"
+    assert "microphone=(self)" in headers["permissions-policy"]
+
+
+def test_login_page_uses_an_external_script_for_the_csp(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    page = client.get("/login")
+
+    assert '<script src="/static/login.js"' in page.text
+    assert "<script>" not in page.text
+
+    script = client.get("/static/login.js")
+
+    assert script.status_code == 200
+    assert "/auth/login" in script.text
+
+
+def test_server_env_ai_keys_do_no_work(monkeypatch):
+
+    for name in (
+        "GROQ_API_KEY",
+        "OPENROUTER_API_KEY",
+        "ZAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    ):
+        monkeypatch.setenv(name, "secret-test-key")
+
+    from providers.manager import AIManager
+
+    names = [provider.name() for provider in AIManager().providers]
+
+    assert "groq" not in names
+    assert "openrouter" not in names
+    assert "zai" not in names
+
+    plan = client.get("/models/priority").json()
+
+    assert plan["tasks"]["vision"] == []
+
+    served = {item["name"] for item in client.get("/models").json()["providers"]}
+
+    assert served <= {"ollama"}
+
+
 def test_capabilities_lists_websocket_and_modes():
 
     body = client.get("/capabilities").json()

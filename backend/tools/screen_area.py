@@ -219,8 +219,7 @@ def ask_area(question: str = "") -> dict:
         if any(word in error.lower() for word in ("insufficient", "balance", "402", "429")):
 
             error = (
-                "No free vision model answered. Screen reading needs a vision "
-                "key on the server, or the device agent on your own PC."
+                "No free vision model answered. This app uses no server AI key."
             )
 
         return {"success": False, "error": error, "image": str(area), "rect": rect}

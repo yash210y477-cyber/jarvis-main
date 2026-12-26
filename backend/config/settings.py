@@ -213,84 +213,6 @@ class Settings:
 
     IMAP_PORT = _int_env("IMAP_PORT", 993)
 
-    # ==========================================================
-    # OPENROUTER
-    # ==========================================================
-
-    OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-
-    OPENROUTER_MODEL = "openrouter/auto"
-
-    # A small cap keeps the free request under its limit.
-    OPENROUTER_MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
-
-    # The free text models tried in order when the first one fails.
-    OPENROUTER_FREE_MODELS = tuple(
-        name.strip()
-        for name in os.getenv(
-            "OPENROUTER_FREE_MODELS",
-            "openrouter/free,google/gemma-4-31b-it:free,"
-            "google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3.5-lightning:free,"
-            "nvidia/nemotron-3-ultra-550b-a55b:free,cohere/north-mini-code:free,"
-            "baidu/ernie-5.5-flash-preview:free,inclusionai/ling-3.2-flash:free,"
-            "liquid/lfm-3-1.7b:free,recursive/flint-v1.0:free,"
-            "dots-studio/dots-3-note-preview:free",
-        ).split(",")
-        if name.strip()
-    )
-
-    # Free vision models used when z.ai's free vision model fails.
-    OPENROUTER_VISION_MODELS = tuple(
-        name.strip()
-        for name in os.getenv(
-            "OPENROUTER_VISION_MODELS",
-            "inclusionai/ling-3.2-flash:free,nvidia/nemotron-3.5-super-vl:free,"
-            "particle-ai/particle-1:free",
-        ).split(",")
-        if name.strip()
-    )
-
-    # Research answers check the web through OpenRouter's :online models.
-    RESEARCH_ONLINE = os.getenv("RESEARCH_ONLINE", "1")
-
-    # ==========================================================
-    # GROQ
-    # ==========================================================
-
-    GROQ_MODEL = os.getenv("GROQ_MODEL", "minimaxai/minimax-m2.7")
-
-    # Groq retires models; this one answers when the first choice is gone.
-    GROQ_FALLBACK_MODEL = os.getenv(
-        "GROQ_FALLBACK_MODEL", "llama-3.3-70b-versatile"
-    )
-
-    GROQ_MAX_TOKENS = int(os.getenv("GROQ_MAX_TOKENS", "2048"))
-
-    # Speech-to-text for calls: Groq's Whisper answers in about half a second,
-    # the local model stays as the offline fallback. GROQ_STT=0 stays local.
-    GROQ_STT = os.getenv("GROQ_STT", "1") not in (
-        "0", "false", "False", "no", "off"
-    )
-    GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
-    GROQ_STT_TIMEOUT = float(os.getenv("GROQ_STT_TIMEOUT", "8"))
-
-    # ==========================================================
-    # Z.AI (GLM models, OpenAI-compatible endpoint)
-    # ==========================================================
-
-    ZAI_BASE_URL = os.getenv("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4/")
-
-    # The free model the provider answers with.
-    ZAI_MODEL = os.getenv("ZAI_MODEL", "glm-4.7-flash")
-
-    ZAI_MAX_TOKENS = int(os.getenv("ZAI_MAX_TOKENS", "2048"))
-
-    # Seconds a z.ai call may take before the next provider answers instead.
-    ZAI_TIMEOUT = float(os.getenv("ZAI_TIMEOUT", "20"))
-
-    # Vision: reads screenshots, including open web pages.
-    ZAI_VISION_MAX_TOKENS = int(os.getenv("ZAI_VISION_MAX_TOKENS", "900"))
-
     # Screen watching: explain pages and pointed-at things without a command.
     SCREEN_WATCH_INTERVAL = int(os.getenv("SCREEN_WATCH_INTERVAL", "8"))
 
@@ -353,31 +275,12 @@ class Settings:
     )
 
     # ==========================================================
-    # ENABLE / DISABLE PROVIDERS
-    # ==========================================================
-
-    ENABLE_OPENROUTER = True
-
-    ENABLE_GROQ = True
-
-    ENABLE_ZAI = True
-
-    # ==========================================================
     # PROVIDER PRIORITY
     # ==========================================================
 
-    PROVIDER_PRIORITY = [
-
-        "zai",
-
-        "openrouter",
-
-        "groq",
-
-        # Local fallback: answers when every cloud key above fails.
-        "ollama"
-
-    ]
+    # The only server provider is a local Ollama model. No server AI key is
+    # read or used; chat with an Online key runs in the user's own browser.
+    PROVIDER_PRIORITY = ["ollama"]
 
     # ==========================================================
     # LOGGING

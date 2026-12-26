@@ -140,7 +140,7 @@ def test_model_picker_maps_to_a_provider():
     assert manager.find("auto") is None
     assert manager.find("") is None
     assert manager.find("llama3 (local)").name() == "ollama"
-    assert manager.find("openrouter").name() == "openrouter"
+    assert manager.find("openrouter") is None
     assert manager.find("nonsense") is None
 
 

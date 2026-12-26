@@ -113,17 +113,8 @@ def test_priority_lists_every_task_and_its_free_models(measured):
     # Coding starts at the measured winner; the rest of its free models follow.
     assert tasks["coding"][0] == {"provider": "groq", "model": "openai/gpt-oss-120b"}
     assert {"provider": "groq", "model": "qwen/qwen3.8-27b"} in tasks["coding"]
-    # Research still asks OpenRouter's web-aware model, in its measured place.
-    assert {
-        "provider": "openrouter",
-        "model": "openrouter/auto:online",
-    } in tasks["research"]
-    # Vision is the free z.ai model, then the free OpenRouter ones.
-    assert tasks["vision"][0] == {"provider": "zai", "model": "glm-4.6v-flash"}
-    assert {
-        "provider": "openrouter",
-        "model": "inclusionai/ling-3.2-flash:free",
-    } in tasks["vision"]
+    # No server vision key: the server never plans vision models.
+    assert tasks["vision"] == []
 
 
 def test_the_manager_puts_the_measured_winner_first(measured):

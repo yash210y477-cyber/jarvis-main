@@ -24,7 +24,7 @@ def test_login_page_answers_without_a_session(monkeypatch):
 
     assert page.status_code == 200
     assert "text/html" in page.headers["content-type"]
-    assert "/auth/login" in page.text
+    assert 'src="/static/login.js"' in page.text
 
     # A browser that opens the app without a session is sent to the login page.
     redirect = browser.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
@@ -141,6 +141,26 @@ def test_owner_password_keeps_the_main_account_data(monkeypatch):
         assert basic.status_code == 200
     finally:
         app_module.brain.memory.remember("name", before)
+
+
+def test_login_is_throttled_after_repeated_failures(monkeypatch):
+
+    from api import auth as auth_api
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+    monkeypatch.setattr(auth_api, "_attempts", {})
+
+    browser = fresh_client()
+    username = name("throttle")
+
+    for _ in range(auth_api.ATTEMPT_LIMIT):
+        wrong = browser.post("/auth/login", json={"username": username, "password": "wrong-password"})
+        assert wrong.status_code == 401
+
+    blocked = browser.post("/auth/login", json={"username": username, "password": "wrong-password"})
+
+    assert blocked.status_code == 429
+    assert "Too many" in blocked.json()["error"]
 
 
 def test_member_cannot_run_pc_actions(monkeypatch):

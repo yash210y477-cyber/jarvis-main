@@ -445,8 +445,7 @@ def run_task(
             if any(word in text for word in ("insufficient", "balance", "recharge", "402", "429")):
 
                 error = (
-                    "No free vision model answered. Screen reading needs a "
-                    "vision key on the server, or the device agent on your own PC."
+                    "No free vision model answered. This app uses no server AI key."
                 )
 
             return {

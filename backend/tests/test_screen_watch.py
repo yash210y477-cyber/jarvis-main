@@ -12,19 +12,17 @@ def test_watch_phrases_are_recognised():
     assert local_intents.detect("open spotify")["tool"] == "open_app"
 
 
-def test_start_without_a_key_is_refused(monkeypatch):
-    class NoKey:
-        def health(self):
-            return False
+def test_start_refuses_to_use_server_keys(monkeypatch):
+    """A ZAI_API_KEY in the server env must not start screen watching."""
 
-    monkeypatch.setattr("providers.zai.ZaiProvider", NoKey)
+    monkeypatch.setenv("ZAI_API_KEY", "test-key")
 
     watcher = screen_watch.ScreenWatcher()
 
     result = watcher.start()
 
     assert result["success"] is False
-    assert "vision key" in result["error"]
+    assert "no server AI key" in result["error"]
     assert watcher.status()["watching"] is False
 
 
@@ -129,17 +127,13 @@ def test_a_dead_vision_model_stops_the_watcher(monkeypatch, tmp_path):
 
     watcher.running = True
 
-    # The ask helper is replaced, so drive the real one through a fake provider.
+    # The ask helper is replaced, so drive the real one through a fake vision.
     from tools import screen_watch as module
 
-    class NoMoney:
-        def health(self):
-            return True
-
-        def see(self, question, image_path):
-            return {"success": False, "error": "429 Insufficient balance"}
-
-    monkeypatch.setattr("providers.zai.ZaiProvider", NoMoney)
+    monkeypatch.setattr(
+        "tools.vision.see",
+        lambda question, image_path: {"success": False, "error": "429 Insufficient balance"},
+    )
 
     watcher._ask = module.ScreenWatcher._ask.__get__(watcher)
 
