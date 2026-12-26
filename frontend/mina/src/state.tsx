@@ -9,7 +9,7 @@ import {
 import { AUTO_MODEL, TASK_LABELS, detectOnlineTask } from './lib/onlineAuto';
 import { picturePrompt } from './lib/picturePrompt';
 import { memoryPrompt } from './lib/memoryPrompt';
-import { keepHistory } from './lib/chatHistory';
+import { keepHistory, linesToMessages } from './lib/chatHistory';
 
 export type Msg = {
   role: 'user' | 'jarvis';
@@ -35,6 +35,7 @@ type Ctx = {
   onlineModel: string; chooseOnlineModel: (m: string) => void;
   streaming: boolean; stop: () => void;
   send: (t: string) => Promise<void>; toggleMic: () => void; jarvisSays: (t: string) => void;
+  openConversation: (lines: { role: string; text: string }[]) => void;
   serverNote: string; retryServer: () => void;
 };
 const C = createContext<Ctx>(null as unknown as Ctx);
@@ -204,6 +205,19 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     });
   };
   const jarvisSays = (text: string) => { setMessages((m) => [...m, { role: 'jarvis', text }]); speak(text); };
+
+  // Open an old chat in the main chat box, in the same bubbles as a live chat.
+  const openConversation = (lines: { role: string; text: string }[]) => {
+    if (sending.current) return;
+    const list = linesToMessages(lines);
+    if (!list.length) return;
+    stopSpeaking();
+    setMessages(list);
+    turns.current = list.slice(-16).map((line) => ({
+      role: line.role === 'user' ? 'user' : 'assistant',
+      content: line.text,
+    }));
+  };
 
   // ---------------------------------------------------------
   // Choices (only a click changes them)
@@ -538,7 +552,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       messages, status, model: modelLabel,
       voiceReplies, setVoiceReplies, userName, authed, owner, logout,
       source, chooseSource, replyLanguage, chooseReplyLanguage, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
-      streaming, stop, send, toggleMic, jarvisSays, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },
+      streaming, stop, send, toggleMic, jarvisSays, openConversation, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },
     }}>
       {children}
     </C.Provider>

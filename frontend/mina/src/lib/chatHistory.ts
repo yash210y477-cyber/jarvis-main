@@ -14,3 +14,13 @@ export function keepHistory(turns: ChatTurn[], maxTurns = 8, maxCharsPerOldTurn 
     return { ...turn, content: `${text.slice(0, maxCharsPerOldTurn)}...` };
   });
 }
+
+/** Saved history lines use the server role names; the chat box uses user/jarvis. */
+export function linesToMessages(lines: { role: string; text: string }[]): { role: 'user' | 'jarvis'; text: string }[] {
+  return (lines || [])
+    .filter((line) => line && String(line.text || '').trim())
+    .map((line) => ({
+      role: line.role === 'user' ? 'user' as const : 'jarvis' as const,
+      text: String(line.text),
+    }));
+}

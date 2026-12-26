@@ -5,7 +5,7 @@ import { FadeIn } from './ui';
 import { useJarvis } from '../state';
 import AIPanel from './AIPanel';
 
-import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, type ChatLine, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
+import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
 
 const Head = ({ children }: { children: ReactNode }) => (
   <FadeIn><h2 className="hero-heading font-black uppercase leading-none tracking-tight text-center mb-10 sm:mb-14" style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>{children}</h2></FadeIn>
@@ -20,8 +20,10 @@ function Memory() {
   const [offline, setOffline] = useState(false);
   const [t, setT] = useState('');
   const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [openChat, setOpenChat] = useState(0);
-  const [lines, setLines] = useState<Record<number, ChatLine[]>>({});
+  const [openingChat, setOpeningChat] = useState(0);
+  const [shownChat, setShownChat] = useState(0);
+  const [chatNote, setChatNote] = useState('');
+  const { openConversation, streaming } = useJarvis();
 
   const load = async () => {
     const m = await getMemory();
@@ -32,14 +34,18 @@ function Memory() {
   };
   usePolling(load);
 
-  // Old conversations: the list is cheap, the messages load when opened.
+  // Old conversations open in the main chat box above, not as a plain text list.
   const open = async (id: number) => {
-    if (openChat === id) { setOpenChat(0); return; }
-    setOpenChat(id);
-    if (!lines[id]) {
-      const messages = await getChat(id);
-      if (messages) setLines((current) => ({ ...current, [id]: messages }));
-    }
+    if (openingChat) return;
+    if (streaming) { setChatNote('Wait for the current reply to finish, then open the chat.'); return; }
+    setOpeningChat(id);
+    setChatNote('');
+    const messages = await getChat(id);
+    setOpeningChat(0);
+    if (!messages || !messages.length) { setChatNote('Could not load this chat. Try again.'); return; }
+    openConversation(messages);
+    setShownChat(id);
+    window.requestAnimationFrame(() => document.getElementById('chat')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
 
   const add = async () => {
@@ -53,8 +59,8 @@ function Memory() {
     const gone = await deleteChat(id);
     if (!gone) return;
     setChats((current) => current.filter((c) => c.id !== id));
-    setLines((current) => { const next = { ...current }; delete next[id]; return next; });
-    if (openChat === id) setOpenChat(0);
+    if (shownChat === id) setShownChat(0);
+    if (openingChat === id) setOpeningChat(0);
   };
   const forgetNote = async (i: number) => { const next = await deleteMemoryNote(i); if (next) setNotes(next); else load(); };
   const forgetFact = async (key: string) => { const next = await deleteMemoryFact(key); if (next) setFacts(next); else load(); };
@@ -97,28 +103,19 @@ function Memory() {
         ))}
 
         <div className="mt-6">
-          <p className="font-medium uppercase tracking-widest text-xs opacity-70 mb-2">Past chats</p>
+          <p className="font-medium uppercase tracking-widest text-xs opacity-70 mb-1">Past chats</p>
+          <p className="text-[11px] opacity-60 font-light mb-2">Click a chat to open it in the chat box above.</p>
+          {chatNote && <p role="status" className="text-[11px] opacity-80 mb-2">{chatNote}</p>}
           {chats.length === 0 && <p className="font-light opacity-60">No earlier conversations yet.</p>}
           {chats.map((c) => (
             <div key={c.id} className="border-t border-[#D7E2EA]/15">
               <div className="flex items-center gap-2">
-                <button onClick={() => open(c.id)} className="flex-1 min-w-0 flex justify-between items-center gap-3 py-3 bg-transparent border-0 text-left font-light cursor-pointer hover:opacity-70">
+                <button onClick={() => void open(c.id)} aria-label={`Open chat ${c.title}`} className={`flex-1 min-w-0 flex justify-between items-center gap-3 py-3 bg-transparent border-0 text-left font-light cursor-pointer hover:opacity-70 ${shownChat === c.id ? 'text-[#D9963A]' : ''}`}>
                   <span className="break-words"><span className="opacity-60">{c.date} — </span>{c.title}</span>
-                  <span className="text-xs opacity-50 shrink-0">{c.messages} msgs</span>
+                  <span className="text-xs opacity-50 shrink-0">{openingChat === c.id ? 'Opening…' : `${c.messages} msgs`}</span>
                 </button>
-                <button aria-label={`Delete chat ${c.title}`} onClick={() => forgetChat(c.id)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70 shrink-0"><Trash2 size={16} /></button>
+                <button aria-label={`Delete chat ${c.title}`} onClick={() => void forgetChat(c.id)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70 shrink-0"><Trash2 size={16} /></button>
               </div>
-              {openChat === c.id && (
-                <div className="flex flex-col gap-2 pb-4 text-sm font-light">
-                  {(lines[c.id] ?? []).map((line, i) => (
-                    <p key={i} className="whitespace-pre-wrap">
-                      <span className="opacity-60 uppercase text-[10px] tracking-widest mr-2">{line.role === 'user' ? 'You' : 'Jarvis'}</span>
-                      {line.text}
-                    </p>
-                  ))}
-                  {(lines[c.id] ?? []).length === 0 && <p className="opacity-60">Loading…</p>}
-                </div>
-              )}
             </div>
           ))}
         </div>
