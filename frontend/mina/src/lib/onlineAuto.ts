@@ -13,6 +13,9 @@ export const TASK_LABELS: Record<OnlineTask, string> = {
 };
 
 export type AutoPick = { provider: ProviderId; model: string; task: OnlineTask; why: string };
+
+/** HTTP 404 means the model is retired or not found, so Auto can try the next pick. */
+export const isRetiredStatus = (status?: number): boolean => status === 404;
 export type ProviderCatalog = { provider: ProviderId; models: AIModel[] };
 
 // Models that never answer normal chat (speech, embeddings, guards, images...).
@@ -102,15 +105,13 @@ function why(task: OnlineTask, model: AIModel): string {
 }
 
 /**
- * Pick one provider and model for the task from the providers with a saved key.
- * Returns null when no usable model exists (the app then falls back clearly).
+ * Rank every usable provider and model for the task, best first.
+ * Auto tries the first pick, and moves to the next one if a model is retired (404).
  */
-export function planOnlineAuto(task: OnlineTask, catalogs: ProviderCatalog[]): AutoPick | null {
-  let bestPick: AutoPick | null = null;
-  let bestScore = -Infinity;
-  let bestOrder = Infinity;
-
+export function planOnlineAutoCandidates(task: OnlineTask, catalogs: ProviderCatalog[]): AutoPick[] {
+  const ranked: Array<{ pick: AutoPick; score: number; order: number }> = [];
   const providers = PROVIDER_ORDER[task];
+
   for (let order = 0; order < providers.length; order += 1) {
     const provider = providers[order];
     const catalog = catalogs.find((item) => item.provider === provider);
@@ -125,17 +126,22 @@ export function planOnlineAuto(task: OnlineTask, catalogs: ProviderCatalog[]): A
         if (model.image || NOT_CHAT.test(id)) continue;
       }
 
-      const score = taskScore(task, provider, model);
-      const better = score > bestScore
-        || (score === bestScore && (order < bestOrder
-          || (order === bestOrder && (!bestPick || id.localeCompare(bestPick.model) < 0))));
-      if (!better) continue;
-
-      bestPick = { provider, model: id, task, why: why(task, model) };
-      bestScore = score;
-      bestOrder = order;
+      ranked.push({
+        pick: { provider, model: id, task, why: why(task, model) },
+        score: taskScore(task, provider, model),
+        order,
+      });
     }
   }
 
-  return bestPick;
+  ranked.sort((a, b) => b.score - a.score || a.order - b.order || a.pick.model.localeCompare(b.pick.model));
+  return ranked.map((item) => item.pick);
+}
+
+/**
+ * Pick one provider and model for the task from the providers with a saved key.
+ * Returns null when no usable model exists (the app then falls back clearly).
+ */
+export function planOnlineAuto(task: OnlineTask, catalogs: ProviderCatalog[]): AutoPick | null {
+  return planOnlineAutoCandidates(task, catalogs)[0] ?? null;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { detectOnlineTask, planOnlineAuto } from '../src/lib/onlineAuto.ts';
+import { detectOnlineTask, isRetiredStatus, planOnlineAuto, planOnlineAutoCandidates } from '../src/lib/onlineAuto.ts';
 
 const groq = [
   { id: 'allam-2-7b', label: 'allam-2-7b' },
@@ -60,6 +60,37 @@ test('auto image picks OpenRouter first when all three keys work', () => {
   const pick = planOnlineAuto('image', allProviders);
   assert.equal(pick?.provider, 'openrouter');
   assert.equal(pick?.model, 'google/gemini-2.5-flash-image');
+});
+
+test('auto ranks OpenRouter first, then Groq, then Gemini so a 404 can try the next pick', () => {
+  const ranked = planOnlineAutoCandidates('chat', allProviders);
+  assert.equal(ranked[0].provider, 'openrouter');
+  assert.equal(ranked[0].model, 'openrouter/free');
+  const groqAt = ranked.findIndex((pick) => pick.provider === 'groq');
+  const geminiAt = ranked.findIndex((pick) => pick.provider === 'gemini');
+  assert.ok(groqAt > 0);
+  assert.ok(geminiAt > groqAt);
+  assert.equal(ranked[groqAt].model, 'openai/gpt-oss-20b');
+  assert.equal(ranked[geminiAt].model, 'gemini-2.5-flash');
+  assert.ok(ranked.length > 3);
+});
+
+test('only HTTP 404 is treated as a retired model', () => {
+  assert.equal(isRetiredStatus(404), true);
+  assert.equal(isRetiredStatus(429), false);
+  assert.equal(isRetiredStatus(402), false);
+  assert.equal(isRetiredStatus(undefined), false);
+});
+
+test('auto fallback candidates keep every usable provider after a missing first model', () => {
+  const noOpenRouterFree = allProviders.map((item) => item.provider === 'openrouter'
+    ? { provider: item.provider, models: item.models.filter((m) => m.id !== 'openrouter/free') }
+    : item);
+  const ranked = planOnlineAutoCandidates('code', noOpenRouterFree);
+  assert.equal(ranked[0].provider, 'openrouter');
+  assert.equal(ranked[0].model, 'z-ai/glm-5.3:free');
+  assert.ok(ranked.some((pick) => pick.provider === 'groq'));
+  assert.ok(ranked.some((pick) => pick.provider === 'gemini'));
 });
 
 test('auto falls back to Groq when OpenRouter has no key', () => {

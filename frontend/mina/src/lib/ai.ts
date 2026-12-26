@@ -1,5 +1,5 @@
 import { validModelName } from './localDownload';
-import { planOnlineAuto, type AutoPick, type OnlineTask, type ProviderCatalog } from './onlineAuto';
+import { isRetiredStatus, planOnlineAutoCandidates, type AutoPick, type OnlineTask, type ProviderCatalog } from './onlineAuto';
 
 // AI sources that run from the browser:
 //  - Local: Ollama on the user's own computer (http://localhost:11434)
@@ -73,12 +73,18 @@ export const providerInfo = (id: ProviderId) => PROVIDERS.find((p) => p.id === i
 
 export class AIError extends Error {
   hint: string;
-  constructor(message: string, hint = '') {
+  status?: number;
+  constructor(message: string, hint = '', status?: number) {
     super(message);
     this.name = 'AIError';
     this.hint = hint;
+    this.status = status;
   }
 }
+
+/** True when a provider says the model is retired or not found (HTTP 404). */
+export const isRetiredModelError = (error: unknown): boolean =>
+  error instanceof AIError && isRetiredStatus(error.status);
 
 const keySlot = (p: ProviderId) => `jarvis_key_${p}`;
 
@@ -270,22 +276,23 @@ async function providerError(r: Response, provider: ProviderId, key = ''): Promi
     code = String(j?.error?.status || j?.error?.type || j?.error?.code || '');
   } catch { /* no JSON body */ }
   const name = providerInfo(provider).name;
+  const fail = (message: string, hint = '') => new AIError(message, hint, r.status);
   if (r.status === 401 || r.status === 403 || /API_KEY_INVALID|API key not valid/i.test(detail + code)) {
-    return new AIError(`Invalid API key for ${name}.`, 'Check that you pasted the full key and that it is still active on the provider site.');
+    return fail(`Invalid API key for ${name}.`, 'Check that you pasted the full key and that it is still active on the provider site.');
   }
   if (r.status === 402) {
-    return new AIError(`${name} says this key has no credits or quota left.`, 'Check billing or quota on the provider site, or use another provider.');
+    return fail(`${name} says this key has no credits or quota left.`, 'Check billing or quota on the provider site, or use another provider.');
   }
   if (r.status === 429) {
-    return new AIError(`${name} rate limit or quota reached.`, 'Wait a minute and try again, or check your plan limits. There is no automatic retry.');
+    return fail(`${name} rate limit or quota reached.`, 'Wait a minute and try again, or check your plan limits. There is no automatic retry.');
   }
   if (r.status === 404) {
-    return new AIError(`That model is not available for your ${name} key.`, 'Pick another model from the list, or press "Test key" to reload the models.');
+    return fail(`That model is not available for your ${name} key.`, 'Pick another model from the list, or press "Test key" to reload the models.');
   }
   if (r.status >= 500) {
-    return new AIError(`${name} server error (${r.status}).`, 'The provider is having trouble. Try again later.');
+    return fail(`${name} server error (${r.status}).`, 'The provider is having trouble. Try again later.');
   }
-  return new AIError(`${name} refused the request (${r.status}). ${detail}`.trim());
+  return fail(`${name} refused the request (${r.status}). ${detail}`.trim());
 }
 
 function networkError(provider: ProviderId): AIError {
@@ -372,9 +379,10 @@ async function autoModels(provider: ProviderId, key: string, signal?: AbortSigna
   return models;
 }
 
-export type AutoChoice = { pick: AutoPick | null; key: string; error?: string };
+export type AutoCandidate = AutoPick & { key: string };
+export type AutoChoice = { pick: AutoPick | null; key: string; error?: string; candidates: AutoCandidate[] };
 
-/** Pick the provider and model for this task using the keys saved on this device. */
+/** Rank the providers and models for this task using the keys saved on this device. */
 export async function resolveAutoPick(task: OnlineTask, signal?: AbortSignal): Promise<AutoChoice> {
   const keys: Partial<Record<ProviderId, string>> = {};
   for (const p of PROVIDERS) {
@@ -383,7 +391,7 @@ export async function resolveAutoPick(task: OnlineTask, signal?: AbortSignal): P
   }
   const ready = PROVIDERS.map((p) => p.id).filter((id) => keys[id]);
   if (!ready.length) {
-    return { pick: null, key: '', error: 'Add your own Groq, Gemini or OpenRouter API key first. Online models stay off without your own key.' };
+    return { pick: null, key: '', candidates: [], error: 'Add your own Groq, Gemini or OpenRouter API key first. Online models stay off without your own key.' };
   }
 
   const catalogs: ProviderCatalog[] = [];
@@ -397,16 +405,20 @@ export async function resolveAutoPick(task: OnlineTask, signal?: AbortSignal): P
     }
   }));
 
-  const pick = planOnlineAuto(task, catalogs);
-  if (pick && keys[pick.provider]) return { pick, key: keys[pick.provider] as string };
+  const candidates: AutoCandidate[] = planOnlineAutoCandidates(task, catalogs)
+    .map((item) => ({ ...item, key: keys[item.provider] as string }))
+    .filter((item) => !!item.key);
+  const pick = candidates[0] ?? null;
+  if (pick) return { pick, key: pick.key, candidates };
 
   if (task === 'image') {
-    return { pick: null, key: '', error: errors[0] ? `${errors[0].message} ${errors[0].hint}`.trim() : 'No saved key has an image model.' };
+    return { pick: null, key: '', candidates: [], error: errors[0] ? `${errors[0].message} ${errors[0].hint}`.trim() : 'No saved key has an image model.' };
   }
   const first = errors[0];
   return {
     pick: null,
     key: '',
+    candidates: [],
     error: first
       ? [first.message, first.hint].filter(Boolean).join(' ')
       : 'Auto found no chat model in your saved keys. Press "Test key" in Models → Online (my API key).',

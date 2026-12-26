@@ -3,8 +3,8 @@ import {
   appendChat, drawPicture, getMe, getMemory, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
 } from './lib/jarvis';
 import {
-  AIError, generateImageOnline, loadKey, providerInfo, resolveAutoPick, streamLocal, streamOnline,
-  type ChatTurn, type ProviderId, type Source,
+  AIError, generateImageOnline, isRetiredModelError, loadKey, providerInfo, resolveAutoPick, streamLocal, streamOnline,
+  type AutoCandidate, type ChatTurn, type ProviderId, type Source,
 } from './lib/ai';
 import { AUTO_MODEL, TASK_LABELS, detectOnlineTask } from './lib/onlineAuto';
 import { picturePrompt } from './lib/picturePrompt';
@@ -305,18 +305,26 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         if (source === 'online' && onlineModel === AUTO_MODEL) {
           setLast({ text: 'Auto is choosing the image model...', model: 'Auto' });
           const choice = await resolveAutoPick('image', ctrl.signal);
-          if (choice.pick && choice.key) {
-            const providerName = providerInfo(choice.pick.provider).name;
-            try {
-              const made = await generateImageOnline({ provider: choice.pick.provider, key: choice.key, model: choice.pick.model, prompt: drawWhat, signal: ctrl.signal });
-              url = made.url;
-              providerLabel = `${providerName} · Auto (picture)`;
-              modelLabel = choice.pick.model;
-            } catch (err: any) {
-              if (err?.name === 'AbortError') throw err;
-              const reason = err instanceof AIError ? err.message : 'the request failed.';
-              note = ` (${providerName} image model could not be used: ${reason} Built-in drawing was used instead.)`;
+          if (choice.candidates.length) {
+            let imageFailure = '';
+            for (const candidate of choice.candidates) {
+              const providerName = providerInfo(candidate.provider).name;
+              try {
+                const made = await generateImageOnline({ provider: candidate.provider, key: candidate.key, model: candidate.model, prompt: drawWhat, signal: ctrl.signal });
+                url = made.url;
+                providerLabel = `${providerName} · Auto (picture)`;
+                modelLabel = candidate.model;
+                imageFailure = '';
+                break;
+              } catch (err: any) {
+                if (err?.name === 'AbortError') throw err;
+                const reason = err instanceof AIError ? err.message : 'the request failed.';
+                imageFailure = `${providerName} image model could not be used: ${reason}`;
+                if (isRetiredModelError(err)) continue;
+                break;
+              }
             }
+            if (!url) note = ` (${imageFailure} Built-in drawing was used instead.)`;
           } else {
             note = ' (Auto found no image model in your saved keys, so built-in drawing was used.)';
           }
@@ -370,6 +378,8 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     let modelId = localModel;
     let providerLabel = 'local';
     let shown = false;
+    let autoCandidates: AutoCandidate[] = [];
+    let autoIndex = 0;
 
     if (source === 'local') {
       if (!localModel) { jarvisSays('Pick an Ollama model first, or press "Check connection" to load your local models.'); return; }
@@ -405,6 +415,8 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         providerId = choice.pick.provider;
         key = choice.key;
         modelId = choice.pick.model;
+        autoCandidates = choice.candidates;
+        autoIndex = 0;
         providerLabel = `${providerInfo(providerId).name} · Auto (${TASK_LABELS[choice.pick.task]})`;
         setLast({ text: '', model: modelId, provider: providerLabel });
         abortRef.current = null;
@@ -449,6 +461,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     let firstAt = 0;
     let failure: AIError | null = null;
     let stopped = false;
+    const autoMode = source === 'online' && onlineModel === AUTO_MODEL;
 
     const onDelta = (piece: string) => {
       if (!piece) return;
@@ -457,28 +470,57 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       setLast({ text: full });
     };
 
+    // Saved memory travels with every question, so a new chat or a refresh remembers the user.
+    let memoryBlock = '';
     try {
-      // Saved memory travels with every question, so a new chat or a refresh remembers the user.
-      let memoryBlock = '';
+      memoryBlock = memoryPrompt(await getMemory());
+    } catch { /* chat still works without memory */ }
+    // The language rule stays last, where small local models follow it best.
+    const system = memoryBlock
+      ? `${SYSTEM_RULES} ${memoryBlock} ${LANGUAGE_RULE[replyLanguage]}`
+      : systemFor(replyLanguage);
+
+    for (;;) {
+      full = '';
+      firstAt = 0;
+      failure = null;
+      stopped = false;
       try {
-        memoryBlock = memoryPrompt(await getMemory());
-      } catch { /* chat still works without memory */ }
-      // The language rule stays last, where small local models follow it best.
-      const system = memoryBlock
-        ? `${SYSTEM_RULES} ${memoryBlock} ${LANGUAGE_RULE[replyLanguage]}`
-        : systemFor(replyLanguage);
-      if (source === 'local') {
-        await streamLocal({ model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
-      } else {
-        await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
+        if (source === 'local') {
+          await streamLocal({ model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
+        } else {
+          await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
+        }
+      } catch (e: any) {
+        if (e?.name === 'AbortError') stopped = true;
+        else if (e instanceof AIError) failure = e;
+        else {
+          const raw = String(e?.message || e || '').slice(0, 160);
+          failure = new AIError('Something went wrong while getting the reply.', key ? raw.split(key).join('***') : raw);
+        }
       }
-    } catch (e: any) {
-      if (e?.name === 'AbortError') stopped = true;
-      else if (e instanceof AIError) failure = e;
-      else {
-        const raw = String(e?.message || e || '').slice(0, 160);
-        failure = new AIError('Something went wrong while getting the reply.', key ? raw.split(key).join('***') : raw);
+
+      if (stopped || !failure) break;
+
+      // A retired model (404) must not fail the whole reply: try the next best pick.
+      if (autoMode && isRetiredModelError(failure) && autoCandidates[autoIndex + 1]) {
+        autoIndex += 1;
+        const next = autoCandidates[autoIndex];
+        providerId = next.provider;
+        key = next.key;
+        modelId = next.model;
+        providerLabel = `${providerInfo(providerId).name} · Auto (${TASK_LABELS[next.task]})`;
+        setLast({ text: '', model: modelId, provider: providerLabel, error: false });
+        continue;
       }
+      break;
+    }
+
+    if (autoMode && failure && isRetiredModelError(failure)) {
+      failure = new AIError(
+        'Auto could not find a working model for this task. Every model it tried is retired or not available for your key.',
+        'Press "Test key" in Models → Online (my API key) to reload the model list, or pick a model manually.',
+      );
     }
 
     abortRef.current = null;
