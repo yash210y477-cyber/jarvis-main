@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, KeyRound, Laptop, Cloud, Trash2, RefreshCw, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import { useJarvis } from '../state';
-import { canDownloadModel, downloadButtonHint } from '../lib/localDownload';
+import { canDownloadModel, downloadButtonHint, planModelDownload } from '../lib/localDownload';
 import {
   AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, pullLocalModel, removeKey, saveKey, testKey,
   type AIModel, type ProviderId,
@@ -97,8 +97,27 @@ function LocalControls() {
   const download = async () => {
     const wanted = pullName.trim();
     if (!wanted || pulling) return;
-    setPulling(true); setPullMsg(`Starting download of ${wanted}...`); setErr(null);
+    const plan = planModelDownload(models, wanted);
+    if (plan.action === 'invalid') {
+      setErr({ message: 'Enter a valid model name, like llama3.2:3b.', hint: 'Use letters, numbers, dot, colon, dash or slash only.' });
+      setPullMsg('');
+      return;
+    }
+    setPulling(true); setErr(null); setPullMsg(`Checking if ${wanted} is already installed...`);
     try {
+      // Ask Ollama again, in case the model was installed after the last check.
+      const installedNow = await localModels();
+      setConnected(true);
+      setModels(installedNow);
+      const fresh = planModelDownload(installedNow, wanted);
+      if (fresh.action === 'exists') {
+        const name = fresh.installed || wanted;
+        chooseLocalModel(name);
+        setMsg(`Connected. ${installedNow.length} model(s) on this computer: ${installedNow.join(', ')}`);
+        setPullMsg(`${name} is already installed. Selected as your local model. No download needed.`);
+        return;
+      }
+      setPullMsg(`Starting download of ${wanted}...`);
       await pullLocalModel(wanted, (p) => {
         setPullMsg(p.percent !== undefined ? `Downloading ${wanted}: ${p.percent}%` : `Downloading ${wanted}: ${p.status}`);
       });

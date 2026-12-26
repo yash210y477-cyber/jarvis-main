@@ -1,3 +1,5 @@
+import { validModelName } from './localDownload';
+
 // AI sources that run from the browser:
 //  - Local: Ollama on the user's own computer (http://localhost:11434)
 //  - Online: the user's own API key for Gemini, Groq or OpenRouter
@@ -145,7 +147,7 @@ export async function pullLocalModel(
   signal?: AbortSignal,
 ): Promise<void> {
   const name = (model || '').trim();
-  if (!/^[A-Za-z0-9._:/-]+$/.test(name)) {
+  if (!validModelName(name)) {
     throw new AIError('Enter a valid model name, like llama3.2:3b.', 'Use letters, numbers, dot, colon, dash or slash only.');
   }
   let r: Response;
