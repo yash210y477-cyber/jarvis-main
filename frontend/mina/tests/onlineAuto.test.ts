@@ -25,6 +25,12 @@ const openrouter = [
   { id: 'google/gemini-2.5-flash-image', label: 'Image', image: true },
 ];
 
+const allProviders = [
+  { provider: 'groq' as const, models: groq },
+  { provider: 'gemini' as const, models: gemini },
+  { provider: 'openrouter' as const, models: openrouter },
+];
+
 test('task detection: chat, coding and reasoning', () => {
   assert.equal(detectOnlineTask('Hello, how are you?'), 'chat');
   assert.equal(detectOnlineTask('Write a Python function to reverse a string'), 'code');
@@ -32,46 +38,46 @@ test('task detection: chat, coding and reasoning', () => {
   assert.equal(detectOnlineTask('Explain why the sky is blue'), 'reason');
 });
 
-test('auto chat picks Groq fast model when Groq key works', () => {
+test('auto chat picks OpenRouter first when all three keys work', () => {
+  const pick = planOnlineAuto('chat', allProviders);
+  assert.equal(pick?.provider, 'openrouter');
+  assert.equal(pick?.model, 'openrouter/free');
+});
+
+test('auto coding picks OpenRouter first when all three keys work', () => {
+  const pick = planOnlineAuto('code', allProviders);
+  assert.equal(pick?.provider, 'openrouter');
+  assert.equal(pick?.model, 'openrouter/free');
+});
+
+test('auto reasoning picks OpenRouter first when all three keys work', () => {
+  const pick = planOnlineAuto('reason', allProviders);
+  assert.equal(pick?.provider, 'openrouter');
+  assert.equal(pick?.model, 'openrouter/free');
+});
+
+test('auto image picks OpenRouter first when all three keys work', () => {
+  const pick = planOnlineAuto('image', allProviders);
+  assert.equal(pick?.provider, 'openrouter');
+  assert.equal(pick?.model, 'google/gemini-2.5-flash-image');
+});
+
+test('auto falls back to Groq when OpenRouter has no key', () => {
   const pick = planOnlineAuto('chat', [
     { provider: 'groq', models: groq },
     { provider: 'gemini', models: gemini },
-    { provider: 'openrouter', models: openrouter },
   ]);
   assert.equal(pick?.provider, 'groq');
   assert.equal(pick?.model, 'openai/gpt-oss-20b');
 });
 
-test('auto coding picks a coding model on Groq', () => {
-  const pick = planOnlineAuto('code', [{ provider: 'groq', models: groq }]);
-  assert.equal(pick?.provider, 'groq');
-  assert.equal(pick?.model, 'openai/gpt-oss-120b');
-});
-
-test('auto reasoning picks a Gemini chat model that still works', () => {
-  const pick = planOnlineAuto('reason', [
-    { provider: 'groq', models: groq },
-    { provider: 'gemini', models: gemini },
-    { provider: 'openrouter', models: openrouter },
-  ]);
-  assert.equal(pick?.provider, 'gemini');
-  assert.equal(pick?.model, 'gemini-2.5-flash');
-});
-
-test('auto image picks a Gemini image model, never a TTS or chat model', () => {
-  const pick = planOnlineAuto('image', [
-    { provider: 'groq', models: groq },
-    { provider: 'gemini', models: gemini },
-    { provider: 'openrouter', models: openrouter },
-  ]);
-  assert.equal(pick?.provider, 'gemini');
-  assert.equal(pick?.model, 'gemini-2.5-flash-image');
-});
-
-test('auto image uses OpenRouter when no Gemini key or image model exists', () => {
-  const pick = planOnlineAuto('image', [{ provider: 'openrouter', models: openrouter }]);
-  assert.equal(pick?.provider, 'openrouter');
-  assert.equal(pick?.model, 'google/gemini-2.5-flash-image');
+test('auto falls back to Gemini when only Gemini has a key', () => {
+  const chat = planOnlineAuto('chat', [{ provider: 'gemini', models: gemini }]);
+  assert.equal(chat?.provider, 'gemini');
+  assert.equal(chat?.model, 'gemini-2.5-flash');
+  const image = planOnlineAuto('image', [{ provider: 'gemini', models: gemini }]);
+  assert.equal(image?.provider, 'gemini');
+  assert.equal(image?.model, 'gemini-2.5-flash-image');
 });
 
 test('auto image returns null when saved keys have no image model', () => {
@@ -82,10 +88,8 @@ test('auto image returns null when saved keys have no image model', () => {
   assert.equal(pick, null);
 });
 
-test('auto uses another provider when the first one has no models or key', () => {
-  const onlyOpenRouter = planOnlineAuto('chat', [
-    { provider: 'openrouter', models: openrouter },
-  ]);
+test('auto uses OpenRouter alone when only that key exists', () => {
+  const onlyOpenRouter = planOnlineAuto('chat', [{ provider: 'openrouter', models: openrouter }]);
   assert.equal(onlyOpenRouter?.provider, 'openrouter');
   assert.equal(onlyOpenRouter?.model, 'openrouter/free');
   assert.equal(onlyOpenRouter?.why, 'free model');

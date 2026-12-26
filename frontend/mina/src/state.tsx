@@ -45,6 +45,7 @@ const SYSTEM_RULES = [
   'Answer accurately. If you do not know something, say so.',
   'Remember facts the user shares in this chat, like their name or what they asked earlier, and use them in later replies.',
   'If you are not sure about a fact, say so instead of guessing.',
+  'When you write code for the user, put the complete runnable code in one fenced code block and put the language and a short file name on the opening fence line, for example ```python game.py.',
   'Keep answers clear and concise. Use Markdown.',
 ].join(' ');
 

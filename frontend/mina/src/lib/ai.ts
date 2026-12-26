@@ -516,7 +516,7 @@ export async function streamOnline(opts: {
     const url = `${GEMINI_BASE}/models/${encodeURIComponent(opts.model)}:streamGenerateContent?alt=sse`;
     const body: any = {
       contents: history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: { maxOutputTokens: 2048 },
+      generationConfig: { maxOutputTokens: 4096 },
     };
     if (opts.system) body.systemInstruction = { parts: [{ text: opts.system }] };
     let r: Response;
@@ -563,7 +563,7 @@ export async function streamOnline(opts: {
       ...history,
     ],
     stream: true,
-    max_tokens: 2048,
+    max_tokens: 4096,
   };
   let r: Response;
   try {

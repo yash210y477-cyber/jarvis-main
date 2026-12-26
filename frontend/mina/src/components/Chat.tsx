@@ -2,39 +2,48 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Download, FileCode, Mic, Send, Square, User } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
-import { fileHref, imageSrc, saveFile, saveImage } from '../lib/jarvis';
+import { fileHref, imageSrc, saveFile, saveImage, saveTextFile } from '../lib/jarvis';
+import { codeFileSizeKb, replyParts, type CodeFile } from '../lib/replyParts';
 
 const GRAD = 'linear-gradient(123deg, #1B120A 7%, #6B3F1D 37%, #A8651F 72%, #D9963A 100%)';
-const IMAGE_OR_FILE = /!\[[^\]]*\]\(([^)]+)\)|\[file\](\S+)|\[ask\]/g;
 
 // A reply can carry pictures ("![image](/images/file.png)") and files
 // ("[file]chess.py"). Both are shown in the chat, and the download button
 // hands them to the browser, so one press leaves one copy in Downloads.
-function parts(text: string): { text?: string; image?: string; file?: string; ask?: boolean }[] {
-  const out: { text?: string; image?: string; file?: string; ask?: boolean }[] = [];
-  const re = new RegExp(IMAGE_OR_FILE.source, 'g');
-  let last = 0;
-  let found: RegExpExecArray | null;
-  while ((found = re.exec(text))) {
-    if (found.index > last) out.push({ text: text.slice(last, found.index) });
-    if (found[1]) out.push({ image: found[1] });
-    else if (found[2]) out.push({ file: found[2] });
-    else out.push({ ask: true });
-    last = found.index + found[0].length;
-  }
-  if (last < text.length) out.push({ text: text.slice(last) });
-  return out;
-}
-
 function Picture({ url }: { url: string }) {
   const [note, setNote] = useState('');
   const save = async () => { setNote('Saving…'); setNote(await saveImage(url)); };
   return (
     <div className="flex flex-col gap-2 my-1">
       <img src={imageSrc(url)} alt="Jarvis image" className="rounded-2xl max-h-72 max-w-full object-contain bg-black/20" />
-      <button onClick={save} className="self-start flex items-center gap-2 rounded-full border-2 border-[#D7E2EA]/60 px-4 py-1.5 text-[11px] uppercase tracking-widest bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10">
+      <button onClick={save} aria-label="Download image" className="self-start flex items-center gap-2 rounded-full border-2 border-[#D7E2EA]/60 px-4 py-1.5 text-[11px] uppercase tracking-widest bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10">
         <Download size={13} /> Download
       </button>
+      {note && <span className="text-[11px] opacity-70 break-all">{note}</span>}
+    </div>
+  );
+}
+
+// Coding replies arrive as a fenced code block. Show the code in the chat and
+// give a Download button that saves the complete file from the browser.
+function CodeFileCard({ file }: { file: CodeFile }) {
+  const [note, setNote] = useState('');
+  const save = () => { setNote(saveTextFile(file.name, file.code)); };
+  return (
+    <div className="flex flex-col gap-2 my-2">
+      <div className="rounded-2xl border border-[#D7E2EA]/40 overflow-hidden bg-black/30">
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[#D7E2EA]/20">
+          <FileCode size={22} className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium break-all">{file.name}</div>
+            <div className="text-[10px] uppercase tracking-widest opacity-70">{file.language} · {codeFileSizeKb(file.code)} KB</div>
+          </div>
+          <button onClick={save} aria-label={`Download ${file.name}`} className="shrink-0 flex items-center gap-2 rounded-full border-2 border-[#D7E2EA]/60 px-4 py-1.5 text-[11px] uppercase tracking-widest bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10">
+            <Download size={13} /> Download
+          </button>
+        </div>
+        <pre className="p-4 text-[11px] leading-relaxed overflow-auto max-h-72 font-mono whitespace-pre"><code>{file.code}</code></pre>
+      </div>
       {note && <span className="text-[11px] opacity-70 break-all">{note}</span>}
     </div>
   );
@@ -78,16 +87,18 @@ function AskCard({ onAnswer }: { onAnswer?: (text: string) => void }) {
   );
 }
 
-function Bubble({ text, onAnswer }: { text: string; onAnswer?: (text: string) => void }) {
+function Bubble({ text, prompt, onAnswer }: { text: string; prompt?: string; onAnswer?: (text: string) => void }) {
   return (
     <>
-      {parts(text).map((part, i) => part.image
+      {replyParts(text, prompt).map((part, i) => part.image
         ? <Picture key={i} url={part.image} />
         : part.file
           ? <FileCard key={i} path={part.file} />
           : part.ask
             ? <AskCard key={i} onAnswer={onAnswer} />
-            : <span key={i} className="whitespace-pre-wrap">{part.text}</span>)}
+            : part.code
+              ? <CodeFileCard key={i} file={part.code} />
+              : <span key={i} className="whitespace-pre-wrap">{part.text}</span>)}
     </>
   );
 }
@@ -127,7 +138,7 @@ export default function Chat() {
               <div key={i} className={`flex items-end gap-2 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
                 <div className="w-8 h-8 rounded-full border border-[#D7E2EA]/40 flex items-center justify-center shrink-0">{m.role === 'user' ? <User size={14} /> : <Bot size={14} />}</div>
                 <div className={`rounded-3xl px-5 py-3 max-w-[80%] font-light leading-relaxed ${m.role === 'user' ? 'text-white' : 'bg-[#D7E2EA]/10'} ${m.error ? '!bg-red-500/15 border border-red-400/40' : ''}`} style={m.role === 'user' ? { background: GRAD } : undefined}>
-                  <Bubble text={m.text} onAnswer={m.role === 'user' ? undefined : (busy ? undefined : send)} />
+                  <Bubble text={m.text} prompt={i > 0 && messages[i - 1].role === 'user' ? messages[i - 1].text : ''} onAnswer={m.role === 'user' ? undefined : (busy ? undefined : send)} />
                   {m.streaming && <span className="inline-block w-2 h-4 ml-1 align-middle bg-[#D9963A] animate-pulse" aria-hidden="true" />}
                   {m.role === 'jarvis' && m.provider && !m.streaming && !m.error && (
                     <Who provider={m.provider} model={m.model} seconds={m.seconds} firstWord={m.firstWord} />

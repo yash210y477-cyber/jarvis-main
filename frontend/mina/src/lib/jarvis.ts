@@ -119,8 +119,22 @@ export async function saveFile(path: string): Promise<string> {
   return browserSave(fileHref(path), decodeURIComponent(path.split('/').pop() || 'file'));
 }
 
-/** Message text without the image and file markup, for speaking aloud. */
-export const plainText = (text: string) => text.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[file\]\S+/g, '').replace(/\[ask\]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+/** Save code written in the chat as a file in Downloads (browser only, no server copy). */
+export function saveTextFile(name: string, content: string): string {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+  const note = browserSave(url, name);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return note;
+}
+
+/** Message text without the image, file or code markup, for speaking aloud. */
+export const plainText = (text: string) => text
+  .replace(/```[\s\S]*?```/g, ' Code file ready to download. ')
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+  .replace(/\[file\]\S+/g, '')
+  .replace(/\[ask\]/g, '')
+  .replace(/\n{3,}/g, '\n\n')
+  .trim();
 
 // ---- past conversations, listed in the Memory panel ----
 export type ChatSummary = { id: number; title: string; date: string; updated: string; messages: number; preview: string };

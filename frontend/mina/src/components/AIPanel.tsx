@@ -347,7 +347,7 @@ function OnlineControls() {
 
       {onlineModel === AUTO_MODEL && (
         <p className="text-[11px] opacity-80 font-light rounded-2xl border border-[#D9963A]/40 bg-[#D9963A]/10 p-3">
-          <b>Auto is on.</b> JARVIS picks Groq, Gemini or OpenRouter and the best model for each task — normal chat, coding,
+          <b>Auto is on.</b> JARVIS tries OpenRouter first, then Groq, then Google Gemini and the best model for each task — normal chat, coding,
           reasoning and pictures — using only the keys saved on this device. If no saved key has an image model, pictures
           use the built-in drawing. A wrong pick never retries by itself: you get a clear error.
         </p>

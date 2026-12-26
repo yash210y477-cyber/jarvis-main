@@ -18,19 +18,21 @@ export type ProviderCatalog = { provider: ProviderId; models: AIModel[] };
 // Models that never answer normal chat (speech, embeddings, guards, images...).
 const NOT_CHAT = /embed|image|imagen|nano-banana|tts|transcrib|lyria|audio|speech|whisper|guard|moderation|robotic|computer-use|deep-research/i;
 
-// Providers to ask first for each task. The order breaks ties.
+// Provider priority for Auto: OpenRouter first, then Groq, then Google Gemini.
+// If a provider has no saved key, the next one in this order is used.
 const PROVIDER_ORDER: Record<OnlineTask, ProviderId[]> = {
-  chat: ['groq', 'gemini', 'openrouter'],
-  code: ['groq', 'gemini', 'openrouter'],
-  reason: ['gemini', 'openrouter', 'groq'],
-  image: ['gemini', 'openrouter', 'groq'],
+  chat: ['openrouter', 'groq', 'gemini'],
+  code: ['openrouter', 'groq', 'gemini'],
+  reason: ['openrouter', 'groq', 'gemini'],
+  image: ['openrouter', 'groq', 'gemini'],
 };
 
+// The provider base is high enough to keep the priority order above model bonuses.
 const PROVIDER_BASE: Record<OnlineTask, Record<ProviderId, number>> = {
-  chat: { groq: 30, gemini: 26, openrouter: 22 },
-  code: { groq: 28, openrouter: 26, gemini: 24 },
-  reason: { gemini: 36, openrouter: 26, groq: 22 },
-  image: { gemini: 30, openrouter: 25, groq: 0 },
+  chat: { openrouter: 40, groq: 30, gemini: 26 },
+  code: { openrouter: 40, groq: 28, gemini: 24 },
+  reason: { openrouter: 40, groq: 28, gemini: 24 },
+  image: { openrouter: 40, groq: 0, gemini: 30 },
 };
 
 // Known good models, best first. A model that exists in the provider list wins.
@@ -50,7 +52,7 @@ const PREFERRED: Record<ProviderId, Partial<Record<OnlineTask, string[]>>> = {
   },
   openrouter: {
     chat: ['openrouter/free', 'google/gemma-4-31b-it:free', 'z-ai/glm-5.3:free'],
-    code: ['openrouter/free', 'z-ai/glm-5.3:free', 'qwen/qwen3-coder:free'],
+    code: ['openrouter/free', 'z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free'],
     reason: ['openrouter/free', 'z-ai/glm-5.3:free'],
     image: ['google/gemini-2.5-flash-image', 'google/gemini-3.1-flash-image', 'google/gemini-nano-banana-3', 'google/gemini-3-pro-image'],
   },
@@ -59,7 +61,7 @@ const PREFERRED: Record<ProviderId, Partial<Record<OnlineTask, string[]>>> = {
 /** Guess the kind of task from the user's words. Pictures are handled before this. */
 export function detectOnlineTask(text: string): Exclude<OnlineTask, 'image'> {
   const t = (text || '').toLowerCase();
-  if (/\b(code|coding|program|script|function|debug|bug|error|python|javascript|typescript|react|sql|html|css|api|algorithm|regex|compile|class|leetcode|refactor|component|backend|frontend)\b/.test(t)) {
+  if (/\b(code|coding|program|script|function|debug|bug|error|python|javascript|typescript|react|sql|html|css|api|algorithm|regex|compile|class|leetcode|refactor|component|backend|frontend|game|website|webpage|py|js)\b/.test(t)) {
     return 'code';
   }
   if (/\d+\s*[+\-*/^%]\s*\d+|\b(calculate|solve|equation|math|derivative|integral|probability|logic|reason|proof|explain|essay|compare|plan|why|how many|sum of|average|difference between)\b/.test(t)) {
