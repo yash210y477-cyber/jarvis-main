@@ -1,6 +1,8 @@
 # Render Blueprint: one Docker web service for the whole JARVIS project.
 # Create it on Render: New + > Blueprint > pick this repo. Fill the secret
 # values in the dashboard; they are not stored in git.
+# No AI provider key is needed on the server: chat runs in the browser
+# (Local Ollama or the user's own Online API key), and drawing is keyless.
 services:
   - type: web
     name: jarvis
@@ -23,15 +25,6 @@ services:
         sync: false
       - key: TIDB_DATABASE
         value: jarvis
-      # At least one AI provider key.
-      - key: GROQ_API_KEY
-        sync: false
-      - key: OPENROUTER_API_KEY
-        sync: false
-      - key: ZAI_API_KEY
-        sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
       - key: JARVIS_LANGUAGE
         value: hinglish
       # No local embedding model in the slim image.

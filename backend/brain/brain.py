@@ -71,8 +71,9 @@ def shutdown_pool():
 # wording, which the semantic memory already knows not to index, and tells the
 # user what to do next instead of shouting a status code at them.
 FALLBACK_REPLY = (
-    "No AI provider is reachable right now. Add or check a key in Settings, "
-    "or ask me something local — like \"what time is it\"."
+    "No AI provider is connected to the server. In the chat, choose Local "
+    "(Ollama) or Online (my API key) — free-form answers run in your browser. "
+    "I can still do local tasks here, like \"what time is it\"."
 )
 
 

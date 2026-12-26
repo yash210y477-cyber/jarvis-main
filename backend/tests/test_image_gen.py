@@ -1,45 +1,31 @@
-import base64
+"""Drawing uses a keyless image service; no server provider key is needed."""
+
+import io
 from pathlib import Path
 
-import pytest
+from PIL import Image
 
 from tools import image_gen
 
 
-class FakeResponse:
-    status_code = 200
-    headers = {"content-type": "application/json"}
-    text = ""
-
-    def __init__(self, payload, status_code=200, text=""):
-        self._payload = payload
-        self.status_code = status_code
-        self.text = text
-
-    def json(self):
-        return self._payload
-
-
 class FakePicture:
-    """An image reply from the keyless fallback service."""
+    """An image reply from the keyless image service."""
 
     status_code = 200
     headers = {"content-type": "image/jpeg"}
 
-    def __init__(self, content):
+    def __init__(self, content, status_code=200, text="", headers=None):
         self.content = content
+        self.status_code = status_code
+        self.text = text
+        if headers is not None:
+            self.headers = headers
 
 
-QUOTA_TEXT = (
-    '{"error":{"message":"Rate limit exceeded: free-models-per-day","code":429,'
-    '"metadata":{"headers":{"X-RateLimit-Limit":"50","X-RateLimit-Remaining":"0",'
-    '"X-RateLimit-Reset":"1794873600000"}}}}'
-)
-
-
-@pytest.fixture
-def png_b64():
-    return base64.b64encode(b"\x89PNG\r\n\x1a\nfake-bytes").decode()
+def jpeg_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buffer, format="JPEG")
+    return buffer.getvalue()
 
 
 def test_pictures_never_land_in_the_data_folder():
@@ -73,43 +59,59 @@ def test_the_cache_drops_pictures_nobody_downloaded(tmp_path, monkeypatch):
     assert fresh.exists()
 
 
-def test_image_is_saved_from_the_openrouter_reply(tmp_path, monkeypatch, png_b64):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+def test_drawing_needs_no_server_api_key(tmp_path, monkeypatch):
+    """The public server has no provider key; drawing must still work."""
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("IMAGE_ENABLED", raising=False)
+    monkeypatch.delenv("IMAGE_SERVICE_URL", raising=False)
+    monkeypatch.delenv("IMAGE_SERVICE_MODEL", raising=False)
     monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
 
-    sent = {}
+    asked = {}
 
-    def fake_post(url, headers=None, data=None, timeout=None):
-        sent.update({"url": url, "headers": headers, "data": data})
-        return FakeResponse({"data": [{"b64_json": png_b64}]})
+    def fake_get(url, timeout=None):
+        asked["url"] = url
+        return FakePicture(jpeg_bytes())
 
-    monkeypatch.setattr(image_gen.requests, "post", fake_post)
+    monkeypatch.setattr(image_gen.requests, "get", fake_get)
 
     result = image_gen.generate_image("a cat on the moon")
 
     assert result["success"] is True
     assert result["prompt"] == "a cat on the moon"
     assert result["count"] == 1
+    assert result["provider"] == "pollinations/flux"
 
-    saved = tmp_path / result["paths"][0].split("\\")[-1].split("/")[-1]
-    assert saved.exists() and saved.read_bytes().startswith(b"\x89PNG")
+    saved = tmp_path / Path(result["paths"][0]).name
+    assert saved.exists()
 
-    assert sent["url"] == image_gen.URL
-    assert sent["headers"]["Authorization"] == "Bearer test-key"
-    assert '"recraft' in sent["data"]
+    with Image.open(saved) as picture:
+        assert picture.format == "PNG"
+
+    assert "model=flux" in asked["url"]
+    assert "a%20cat%20on%20the%20moon" in asked["url"]
 
 
-def test_missing_key_is_reported_not_crashed(monkeypatch):
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+def test_no_keyed_request_is_ever_sent(tmp_path, monkeypatch):
+    """The old keyed OpenRouter images call must be gone."""
 
-    result = image_gen.generate_image("a cat")
+    monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
+    monkeypatch.delenv("IMAGE_ENABLED", raising=False)
 
-    assert result["success"] is False
-    assert "OPENROUTER_API_KEY" in result["error"]
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a keyed request was tried")
+
+    monkeypatch.setattr(image_gen.requests, "post", forbidden)
+    monkeypatch.setattr(
+        image_gen.requests, "get", lambda url, timeout=None: FakePicture(jpeg_bytes())
+    )
+
+    assert image_gen.generate_image("a red square")["success"] is True
 
 
 def test_empty_prompt_is_refused(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
     result = image_gen.generate_image("   ")
 
@@ -142,22 +144,13 @@ def test_model_picker_maps_to_a_provider():
     assert manager.find("nonsense") is None
 
 
-def test_a_webp_reply_is_stored_as_real_png(tmp_path, monkeypatch):
-    import io
-
-    from PIL import Image
-
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+def test_a_jpeg_reply_is_stored_as_real_png(tmp_path, monkeypatch):
     monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
+    monkeypatch.delenv("IMAGE_ENABLED", raising=False)
 
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), "red").save(buffer, format="WEBP")
-    webp_b64 = base64.b64encode(buffer.getvalue()).decode()
-
-    def fake_post(url, headers=None, data=None, timeout=None):
-        return FakeResponse({"data": [{"b64_json": webp_b64}]})
-
-    monkeypatch.setattr(image_gen.requests, "post", fake_post)
+    monkeypatch.setattr(
+        image_gen.requests, "get", lambda url, timeout=None: FakePicture(jpeg_bytes())
+    )
 
     result = image_gen.generate_image("a red square")
 
@@ -169,117 +162,36 @@ def test_a_webp_reply_is_stored_as_real_png(tmp_path, monkeypatch):
         assert picture.format == "PNG"
 
 
-def test_a_spent_free_quota_still_draws_through_the_keyless_service(tmp_path, monkeypatch):
-    """The 50-a-day free limit must not make the drawing tool fail for the day."""
-
-    import io
-
-    from PIL import Image
-
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.delenv("IMAGE_FALLBACK", raising=False)
+def test_a_broken_image_service_is_reported_not_crashed(tmp_path, monkeypatch):
     monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
+    monkeypatch.delenv("IMAGE_ENABLED", raising=False)
 
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), "red").save(buffer, format="JPEG")
-
-    asked = {}
-
-    def fake_post(url, headers=None, data=None, timeout=None):
-        return FakeResponse({}, status_code=429, text=QUOTA_TEXT)
-
-    def fake_get(url, timeout=None):
-        asked["url"] = url
-        return FakePicture(buffer.getvalue())
-
-    monkeypatch.setattr(image_gen.requests, "post", fake_post)
-    monkeypatch.setattr(image_gen.requests, "get", fake_get)
-
-    result = image_gen.generate_image("a red square")
-
-    assert result["success"] is True
-    assert result["provider"].startswith("pollinations/")
-    assert "fallback" in result["message"]
-    assert "flux" in asked["url"]
-
-    saved = tmp_path / Path(result["paths"][0]).name
-
-    with Image.open(saved) as picture:
-        assert picture.format == "PNG"
-
-
-def test_a_missing_model_still_draws_through_the_keyless_service(tmp_path, monkeypatch):
-    """A 404 from the configured model must not leave the user without a picture."""
-
-    import io
-
-    from PIL import Image
-
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.delenv("IMAGE_FALLBACK", raising=False)
-    monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
-
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), "red").save(buffer, format="JPEG")
-
-    def fake_post(url, headers=None, data=None, timeout=None):
-        return FakeResponse({}, status_code=404, text='{"error":{"message":"No endpoint found for model"}}')
-
-    def fake_get(url, timeout=None):
-        return FakePicture(buffer.getvalue())
-
-    monkeypatch.setattr(image_gen.requests, "post", fake_post)
-    monkeypatch.setattr(image_gen.requests, "get", fake_get)
+    monkeypatch.setattr(
+        image_gen.requests,
+        "get",
+        lambda url, timeout=None: FakePicture(
+            b"",
+            status_code=500,
+            text="service down",
+            headers={"content-type": "text/plain"},
+        ),
+    )
 
     result = image_gen.generate_image("a cat")
 
-    assert result["success"] is True
-    assert result["provider"].startswith("pollinations/")
-    assert "quota" not in result["message"]
-
-    saved = tmp_path / Path(result["paths"][0]).name
-    assert saved.exists()
-
-
-def test_the_default_image_model_exists_on_openrouter():
-    """The ":free" variant answered 404 and broke every drawing request."""
-
-    from config.settings import settings
-
-    assert ":free" not in settings.IMAGE_MODEL
-
-
-def test_the_quota_error_names_the_reset_time(monkeypatch, tmp_path):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setenv("IMAGE_FALLBACK", "0")
-    monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
-
-    def fake_post(url, headers=None, data=None, timeout=None):
-        return FakeResponse({}, status_code=429, text=QUOTA_TEXT)
-
-    monkeypatch.setattr(image_gen.requests, "post", fake_post)
-
-    result = image_gen.generate_image("a red square")
-
     assert result["success"] is False
-    assert "quota returns at" in result["error"]
+    assert "500" in result["error"]
 
 
-def test_the_fallback_can_be_switched_off(monkeypatch, tmp_path):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setenv("IMAGE_FALLBACK", "0")
-    monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
-
-    def fake_post(url, headers=None, data=None, timeout=None):
-        return FakeResponse({}, status_code=429, text=QUOTA_TEXT)
+def test_drawing_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("IMAGE_ENABLED", "0")
 
     called = {"get": False}
 
     def fake_get(url, timeout=None):
         called["get"] = True
-        return FakePicture(b"")
+        return FakePicture(jpeg_bytes())
 
-    monkeypatch.setattr(image_gen.requests, "post", fake_post)
     monkeypatch.setattr(image_gen.requests, "get", fake_get)
 
     result = image_gen.generate_image("a red square")

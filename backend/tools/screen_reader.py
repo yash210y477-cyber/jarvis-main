@@ -90,9 +90,8 @@ def read_screen(question: str = "", label: str = "vision") -> dict:
         if any(word in text for word in ("insufficient", "balance", "recharge", "402", "429")):
 
             error = (
-                "No free vision model could answer (z.ai and the OpenRouter "
-                "fallback both failed). Check ZAI_API_KEY and "
-                "OPENROUTER_VISION_MODELS."
+                "No free vision model could answer. Screen reading needs a "
+                "vision key on the server, or the device agent on your own PC."
             )
 
         return {

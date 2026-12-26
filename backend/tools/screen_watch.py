@@ -97,7 +97,10 @@ class ScreenWatcher:
 
         if not provider.health():
 
-            self.error = "ZAI_API_KEY is not set."
+            self.error = (
+                "Screen watching is off on this server: it has no vision key. "
+                "Use the device agent on your own PC to watch your screen."
+            )
 
             return {"success": False, "watching": False, "error": self.error}
 
@@ -267,7 +270,8 @@ class ScreenWatcher:
 
                 self.error = (
                     "Screen watch stopped: no free vision model could answer. "
-                    "Check ZAI_API_KEY, then say \"watch my screen\" again."
+                    "Start the device agent on your own PC, then say "
+                    "\"watch my screen\" again."
                 )
 
             return ""

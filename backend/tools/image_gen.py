@@ -1,7 +1,9 @@
-"""Draw a picture through OpenRouter and keep it in a throwaway cache."""
+"""Draw a picture through a keyless image service and keep it in a throwaway cache.
 
-import base64
-import json
+No server API key is used: chat runs in the browser (Local Ollama or the
+user's own Online key), and drawing calls a free keyless service.
+"""
+
 import logging
 import os
 import tempfile
@@ -10,19 +12,11 @@ from pathlib import Path
 
 import requests
 
-from config.settings import settings
-
 log = logging.getLogger(__name__)
 
-URL = "https://openrouter.ai/api/v1/images"
-MODEL = settings.IMAGE_MODEL
-
-# OpenRouter gives 50 free requests a day across every free model, and drawing
-# is the first thing to hit that wall. This keyless service keeps the drawing
-# tool working until the quota returns; IMAGE_FALLBACK=0 turns it off.
-FALLBACK_URL = "https://image.pollinations.ai/prompt"
-FALLBACK_MODEL = "flux"
-
+# Keyless drawing service. IMAGE_ENABLED=0 turns drawing off.
+SERVICE_URL = "https://image.pollinations.ai/prompt"
+SERVICE_MODEL = "flux"
 
 CACHE_HOURS = 24
 
@@ -39,8 +33,8 @@ def images_dir() -> Path:
     return folder
 
 
-def _fallback_enabled() -> bool:
-    return (os.getenv("IMAGE_FALLBACK", "1") or "1").strip().lower() not in (
+def _image_enabled() -> bool:
+    return (os.getenv("IMAGE_ENABLED", "1") or "1").strip().lower() not in (
         "0",
         "off",
         "false",
@@ -48,45 +42,21 @@ def _fallback_enabled() -> bool:
     )
 
 
-def _quota_reset_hint(detail: str) -> str:
-    """The local time the free daily quota comes back, when the reply says so."""
+def _draw(prompt: str, model: str = ""):
+    """Draw with the keyless service; returns None when drawing is off."""
 
-    try:
-
-        payload = json.loads(detail or "{}")
-
-    except Exception:
-
-        return ""
-
-    try:
-
-        reset = payload["error"]["metadata"]["headers"]["X-RateLimit-Reset"]
-
-        when = time.strftime("%d %b %H:%M", time.localtime(int(reset) / 1000))
-
-        return f" The free image quota returns at {when}."
-
-    except Exception:
-
-        return ""
-
-
-def _fallback_image(prompt: str):
-    """Draw with the keyless service used when the free quota is spent."""
-
-    if not _fallback_enabled():
+    if not _image_enabled():
 
         return None
 
     import urllib.parse
 
-    base = (os.getenv("IMAGE_FALLBACK_URL") or FALLBACK_URL).rstrip("/")
-    model = (os.getenv("IMAGE_FALLBACK_MODEL") or FALLBACK_MODEL).strip()
+    base = (os.getenv("IMAGE_SERVICE_URL") or SERVICE_URL).rstrip("/")
+    chosen = (model or os.getenv("IMAGE_SERVICE_MODEL") or SERVICE_MODEL).strip()
 
     url = (
         f"{base}/{urllib.parse.quote(prompt)}"
-        f"?width=1024&height=1024&nologo=true&model={model}"
+        f"?width=1024&height=1024&nologo=true&model={chosen}"
     )
 
     try:
@@ -95,7 +65,7 @@ def _fallback_image(prompt: str):
 
     except Exception as error:
 
-        return {"success": False, "error": f"Fallback image service unreachable: {error}"}
+        return {"success": False, "error": f"Image service unreachable: {error}"}
 
     if response.status_code != 200 or not (response.headers.get("content-type") or "").startswith("image"):
 
@@ -103,7 +73,7 @@ def _fallback_image(prompt: str):
 
         return {
             "success": False,
-            "error": f"Fallback image service returned {response.status_code}: {detail}",
+            "error": f"Image service returned {response.status_code}: {detail}",
         }
 
     prune()
@@ -121,7 +91,7 @@ def _fallback_image(prompt: str):
 
     except Exception as error:
 
-        return {"success": False, "error": f"Fallback picture could not be saved: {error}"}
+        return {"success": False, "error": f"Picture could not be saved: {error}"}
 
     return {
         "success": True,
@@ -131,8 +101,8 @@ def _fallback_image(prompt: str):
         "paths": [str(path)],
         "images": [f"/images/{path.name}"],
         "count": 1,
-        "provider": f"pollinations/{model}",
-        "message": f"Image ready: {path.name} (fallback: {model})",
+        "provider": f"pollinations/{chosen}",
+        "message": f"Image ready: {path.name}",
     }
 
 
@@ -146,7 +116,6 @@ def prune(hours: int = CACHE_HOURS) -> None:
         try:
 
             if path.stat().st_mtime < cutoff:
-
                 path.unlink()
 
         except OSError:
@@ -155,7 +124,7 @@ def prune(hours: int = CACHE_HOURS) -> None:
 
 
 def generate_image(prompt: str, model: str = ""):
-    """Generate one image from a text prompt (OpenRouter images API)."""
+    """Generate one image from a text prompt. No key is used."""
 
     # Nothing is opened or copied anywhere: the picture waits in the temp
     # cache and goes back to the chat, where the user decides whether to
@@ -167,136 +136,20 @@ def generate_image(prompt: str, model: str = ""):
 
         return {"success": False, "error": "Tell me what to draw."}
 
-    key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
-
-    if not key:
+    if not _image_enabled():
 
         return {
             "success": False,
-            "error": "OPENROUTER_API_KEY is not set, so I cannot draw anything.",
+            "error": "Drawing is switched off on this server (IMAGE_ENABLED=0).",
         }
 
-    payload = {"model": (model or MODEL).strip(), "prompt": prompt}
+    result = _draw(prompt, model)
 
-    try:
+    if result is None:
 
-        response = requests.post(
-            URL,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-            },
-            data=json.dumps(payload),
-            timeout=180,
-        )
+        return {"success": False, "error": "Drawing is switched off on this server."}
 
-    except Exception as error:
-
-        # OpenRouter unreachable: the keyless service can still draw it.
-        drawn = _fallback_image(prompt)
-
-        if drawn is not None:
-
-            return drawn
-
-        return {"success": False, "error": f"Could not reach OpenRouter: {error}"}
-
-    if response.status_code != 200:
-
-        detail = (response.text or "").strip().replace("\n", " ")[:200]
-
-        # A missing model, a spent quota or a server error must not leave the
-        # user without a picture: draw through the keyless service instead.
-        drawn = _fallback_image(prompt)
-
-        if drawn is not None:
-
-            return drawn
-
-        return {
-            "success": False,
-            "error": (
-                f"OpenRouter returned {response.status_code}: {detail}"
-                + _quota_reset_hint(detail)
-            ),
-        }
-
-    try:
-
-        items = (response.json() or {}).get("data") or []
-
-    except Exception as error:
-
-        return {"success": False, "error": f"Unreadable OpenRouter reply: {error}"}
-
-    prune()
-
-    saved = []
-
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-
-    for index, item in enumerate(items):
-
-        encoded = (item or {}).get("b64_json")
-
-        if not encoded:
-
-            continue
-
-        path = images_dir() / f"{stamp}-{index + 1}.png"
-
-        try:
-
-            raw = base64.b64decode(encoded)
-
-            # Providers answer webp/jpeg as often as png, so a decodable image
-            # is re-saved as real PNG and the .png name stays honest.
-            import io
-
-            from PIL import Image
-
-            try:
-
-                picture = Image.open(io.BytesIO(raw))
-
-                picture.convert("RGB").save(path, format="PNG")
-
-            except Exception:
-
-                path.write_bytes(raw)
-
-        except Exception as error:
-
-            log.warning("Saving image failed: %s", error)
-
-            continue
-
-        saved.append(path)
-
-    if not saved:
-
-        if items and items[0].get("url"):
-
-            return {
-                "success": True,
-                "prompt": prompt,
-                "path": items[0]["url"],
-                "paths": [items[0]["url"]],
-                "message": f"Here is your image: {items[0]['url']}",
-            }
-
-        return {"success": False, "error": "OpenRouter sent no image back."}
-
-    return {
-        "success": True,
-        "action": "generate_image",
-        "prompt": prompt,
-        "path": str(saved[0]),
-        "paths": [str(path) for path in saved],
-        "images": [f"/images/{path.name}" for path in saved],
-        "count": len(saved),
-        "message": f"Image ready: {saved[0].name}",
-    }
+    return result
 
 
 def download_dir() -> Path:

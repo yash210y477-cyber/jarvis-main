@@ -94,14 +94,14 @@ async def password_guard(request, call_next):
     set_caller(user)
     set_user_scope(scope)
 
-    # Server AI keys belong to the main account. Other accounts answer with
-    # their own browser key (Online) or with Ollama on their own PC (Local).
+    # Browser chat runs on Local (Ollama) or the user's own Online key, so
+    # the server /chat endpoint is only for the main account's local commands.
     if scope and path == "/chat":
         return JSONResponse(
             status_code=403,
             content={
                 "success": False,
-                "error": "The server AI key is for the main account only. Choose Local (Ollama) or add your own API key in Chat.",
+                "error": "Chat runs in the browser with Local (Ollama) or your own API key. This server endpoint is for the main account only.",
             },
         )
 
@@ -703,7 +703,7 @@ async def voice_socket(websocket: WebSocket):
 
     await websocket.accept()
 
-    # This channel uses the server AI key, so it stays with the main account.
+    # This channel answers on the server, so it stays with the main account.
     if settings.PASSWORD:
 
         identity = identity_from_request(websocket)

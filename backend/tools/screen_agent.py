@@ -445,8 +445,8 @@ def run_task(
             if any(word in text for word in ("insufficient", "balance", "recharge", "402", "429")):
 
                 error = (
-                    "No free vision model answered (z.ai and the OpenRouter "
-                    "fallback both failed). Check ZAI_API_KEY and ask again."
+                    "No free vision model answered. Screen reading needs a "
+                    "vision key on the server, or the device agent on your own PC."
                 )
 
             return {

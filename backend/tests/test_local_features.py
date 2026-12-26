@@ -319,7 +319,8 @@ def test_brain_answers_instantly_without_providers(monkeypatch):
     # A plain sentence that says what to do, not a status code.
     assert result["response"] == FALLBACK_REPLY
     assert "No AI provider" in result["response"]
-    assert "Settings" in result["response"]
+    assert "Local (Ollama)" in result["response"]
+    assert "my API key" in result["response"]
 
 
 

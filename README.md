@@ -103,17 +103,17 @@ npm run build      :: output in dist/
 ## Environment variables
 
 Backend variables live in `backend\.env` (start from `backend\.env.example`).
-Only the provider keys are needed for general chat; every feature degrades with a
-friendly message when its settings are missing.
+The server needs no AI key. Chat runs in the browser: Local (Ollama) or Online
+with the user's own API key. Drawing uses a keyless image service. The server
+provider keys below are optional and only for local PC extras; every feature
+degrades with a friendly message when its settings are missing.
 
 | Variable | Purpose |
 | --- | --- |
-| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` | Groq provider |
-| `GROQ_STT`, `GROQ_STT_MODEL`, `GROQ_STT_TIMEOUT` | Phone calls transcribe on Groq Whisper (~0.5s), local model as fallback |
-| `OPENROUTER_API_KEY` | OpenRouter provider and image generation |
-| `ZAI_API_KEY`, `ZAI_MODEL` | Z.ai / Zhipu GLM provider |
-| `SILICONFLOW_API_KEY`, `SILICONFLOW_MODEL` | SiliconFlow provider |
-| `ANTHROPIC_API_KEY` | Final Claude fallback |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` | Optional local PC: Groq provider |
+| `GROQ_STT`, `GROQ_STT_MODEL`, `GROQ_STT_TIMEOUT` | Optional local PC: phone calls transcribe on Groq Whisper (~0.5s), local model as fallback |
+| `OPENROUTER_API_KEY` | Optional local PC: OpenRouter provider |
+| `ZAI_API_KEY`, `ZAI_MODEL` | Optional local PC: z.ai screen reading and vision |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `ENABLE_OLLAMA` | Local model, no API key |
 | `JARVIS_LOCAL_TOKEN` | Require `X-Jarvis-Token` on state-changing requests |
 | `JARVIS_PUBLIC_ORIGINS` | Comma-separated UI origins allowed without the token (a published frontend) |
@@ -126,7 +126,7 @@ friendly message when its settings are missing.
 | `JARVIS_NOTIFICATIONS`, `JARVIS_LANGUAGE` | Toast notifications, reply language |
 | `SEMANTIC_MEMORY`, `SEMANTIC_MODEL`, `SEMANTIC_TOP_K`, `SEMANTIC_MIN_SCORE` | Semantic memory |
 | `TTS_ENGINE`, `TTS_SAPI_VOICE`, `TTS_VOICE` | Text-to-speech voice |
-| `IMAGE_MODEL` | Image generation model |
+| `IMAGE_ENABLED` | Drawing with the keyless image service (1 = on, default) |
 | `SCREEN_WATCH_INTERVAL`, `SCREEN_WATCH_COOLDOWN`, `SCREEN_WATCH_SPEAK` | Screen watching |
 | `JARVIS_TOOLS_DIR` | Where bundled tool runtimes are stored |
 
@@ -152,7 +152,7 @@ cd backend
   this archive; only `.env.example` files are.
 - CORS allows local UI origins only, and cross-site state-changing requests are
   rejected.
-- Provider keys never leave the backend.
+- Online API keys stay in the browser; they are never sent to the server, logs or database.
 - Set `JARVIS_LOCAL_TOKEN` if other local processes should not be able to drive
   the assistant.
 
@@ -165,8 +165,8 @@ the free plan.
 1. Push this branch to GitHub.
 2. On Render: **New +** -> **Blueprint** -> pick the repo (it reads
    `render.yaml`).
-3. Fill the secret values: `JARVIS_PASSWORD` (the login) and at least one AI
-   key, e.g. `GROQ_API_KEY`.
+3. Fill only `JARVIS_PASSWORD` (the login). No AI key is needed on Render:
+   users chat with Local (Ollama) or their own Online API key.
 4. Deploy. Open the URL: the browser asks for a username and password. Any
    username works; the password is `JARVIS_PASSWORD`.
 

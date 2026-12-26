@@ -254,15 +254,6 @@ class Settings:
     RESEARCH_ONLINE = os.getenv("RESEARCH_ONLINE", "1")
 
     # ==========================================================
-    # IMAGE GENERATION (OpenRouter images endpoint)
-    # ==========================================================
-
-    # A real model id: the ":free" variant does not exist and answered 404.
-    IMAGE_MODEL = os.getenv(
-        "IMAGE_MODEL", "recraft/recraft-v4.1-flash-v2"
-    )
-
-    # ==========================================================
     # GROQ
     # ==========================================================
 

@@ -24,7 +24,7 @@ def test_start_without_a_key_is_refused(monkeypatch):
     result = watcher.start()
 
     assert result["success"] is False
-    assert "ZAI_API_KEY" in result["error"]
+    assert "vision key" in result["error"]
     assert watcher.status()["watching"] is False
 
 
