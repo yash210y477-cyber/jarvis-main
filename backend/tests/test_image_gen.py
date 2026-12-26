@@ -183,6 +183,27 @@ def test_a_broken_image_service_is_reported_not_crashed(tmp_path, monkeypatch):
     assert "500" in result["error"]
 
 
+def test_free_limit_is_retried_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_gen, "images_dir", lambda: tmp_path)
+    monkeypatch.delenv("IMAGE_ENABLED", raising=False)
+    monkeypatch.setattr(image_gen.time, "sleep", lambda seconds: None)
+
+    calls = {"count": 0}
+
+    def fake_get(url, timeout=None):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return FakePicture(b"", status_code=402, text="free limit", headers={"content-type": "text/plain"})
+        return FakePicture(jpeg_bytes())
+
+    monkeypatch.setattr(image_gen.requests, "get", fake_get)
+
+    result = image_gen.generate_image("a blue bird")
+
+    assert result["success"] is True
+    assert calls["count"] == 2
+
+
 def test_drawing_can_be_switched_off(monkeypatch):
     monkeypatch.setenv("IMAGE_ENABLED", "0")
 

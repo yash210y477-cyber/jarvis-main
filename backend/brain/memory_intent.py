@@ -29,8 +29,11 @@ def normalise(text: str) -> str:
     return re.sub(r"[.!?,;]+$", "", text).strip()
 
 
+CHAIN_SPLIT = re.compile(r"\s+and\s+(?:i|my|we|the|he|she)\b", re.IGNORECASE)
+
+
 def clean_value(value: str) -> str:
-    value = (value or "").strip().strip("\"'")
+    value = CHAIN_SPLIT.split((value or "").strip(), maxsplit=1)[0].strip().strip("\"'")
     value = re.sub(r"\s+", " ", value)
     return value.rstrip(".!?,;").strip()
 

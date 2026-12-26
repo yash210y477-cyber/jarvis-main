@@ -48,14 +48,14 @@ test('auto coding picks a coding model on Groq', () => {
   assert.equal(pick?.model, 'openai/gpt-oss-120b');
 });
 
-test('auto reasoning picks Gemini Pro', () => {
+test('auto reasoning picks a Gemini chat model that still works', () => {
   const pick = planOnlineAuto('reason', [
     { provider: 'groq', models: groq },
     { provider: 'gemini', models: gemini },
     { provider: 'openrouter', models: openrouter },
   ]);
   assert.equal(pick?.provider, 'gemini');
-  assert.equal(pick?.model, 'gemini-2.5-pro');
+  assert.equal(pick?.model, 'gemini-2.5-flash');
 });
 
 test('auto image picks a Gemini image model, never a TTS or chat model', () => {

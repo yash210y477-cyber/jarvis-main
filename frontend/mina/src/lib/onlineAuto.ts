@@ -29,7 +29,7 @@ const PROVIDER_ORDER: Record<OnlineTask, ProviderId[]> = {
 const PROVIDER_BASE: Record<OnlineTask, Record<ProviderId, number>> = {
   chat: { groq: 30, gemini: 26, openrouter: 22 },
   code: { groq: 28, openrouter: 26, gemini: 24 },
-  reason: { gemini: 30, openrouter: 26, groq: 22 },
+  reason: { gemini: 36, openrouter: 26, groq: 22 },
   image: { gemini: 30, openrouter: 25, groq: 0 },
 };
 
@@ -41,9 +41,11 @@ const PREFERRED: Record<ProviderId, Partial<Record<OnlineTask, string[]>>> = {
     reason: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'],
   },
   gemini: {
-    chat: ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest'],
-    code: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-flash-latest'],
-    reason: ['gemini-2.5-pro', 'gemini-pro-latest', 'gemini-2.5-flash'],
+    // Gemini lists some retired models (for example gemini-2.5-pro) that return 404
+    // for new keys, so prefer models that still answer normal chat.
+    chat: ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
+    code: ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-flash-latest'],
+    reason: ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-flash-latest'],
     image: ['gemini-2.5-flash-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image-preview'],
   },
   openrouter: {

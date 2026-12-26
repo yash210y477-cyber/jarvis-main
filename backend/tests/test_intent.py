@@ -88,3 +88,13 @@ def test_bare_i_am_is_not_a_fact(engine):
 
     # "I am tired" used to be stored as the user's occupation.
     assert engine.detect("i am tired")["intent"] == "chat"
+
+
+def test_browser_memory_keeps_only_the_name_value():
+
+    from brain.memory_intent import detect_remember
+
+    assert detect_remember("My name is Yash and my favourite colour is blue") == {
+        "field": "name",
+        "value": "yash",
+    }

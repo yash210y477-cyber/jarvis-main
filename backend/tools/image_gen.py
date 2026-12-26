@@ -59,13 +59,27 @@ def _draw(prompt: str, model: str = ""):
         f"?width=1024&height=1024&nologo=true&model={chosen}"
     )
 
-    try:
+    response = None
 
-        response = requests.get(url, timeout=240)
+    for attempt in range(2):
 
-    except Exception as error:
+        try:
 
-        return {"success": False, "error": f"Image service unreachable: {error}"}
+            response = requests.get(url, timeout=240)
+
+        except Exception as error:
+
+            return {"success": False, "error": f"Image service unreachable: {error}"}
+
+        # The free service can answer 402/429 when its shared network limit is busy.
+        # It asks for a short retry, so try once more before giving up.
+        if response.status_code in (402, 429) and attempt == 0:
+
+            time.sleep(2)
+
+            continue
+
+        break
 
     if response.status_code != 200 or not (response.headers.get("content-type") or "").startswith("image"):
 

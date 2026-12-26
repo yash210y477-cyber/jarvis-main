@@ -7,6 +7,7 @@ import {
   type ChatTurn, type ProviderId, type Source,
 } from './lib/ai';
 import { AUTO_MODEL, TASK_LABELS, detectOnlineTask } from './lib/onlineAuto';
+import { picturePrompt } from './lib/picturePrompt';
 import { memoryPrompt } from './lib/memoryPrompt';
 import { keepHistory } from './lib/chatHistory';
 
@@ -55,17 +56,6 @@ const LANGUAGE_RULE: Record<ReplyLanguage, string> = {
   hinglish: 'Always reply in Hinglish: Hindi words written in Latin letters (A-Z), mixed with simple English words, even when the user writes in English. Never use Devanagari letters. Example: "France ki rajdhani Paris hai."',
 };
 const systemFor = (language: ReplyLanguage) => `${SYSTEM_RULES} ${LANGUAGE_RULE[language]}`;
-
-// "Draw a picture of a cat" and similar phrases make a real picture through
-// the server's keyless drawing service, without any AI model or key.
-const PICTURE_WORD = /\b(picture|image|photo|drawing|sketch|illustration|artwork|painting)\b/i;
-const PICTURE_START = /^(?:please\s+|hey\s+jarvis\s+|jarvis\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:draw|paint|sketch|illustrate|make|create|generate|show)\b/i;
-const PICTURE_STRIP = /^(?:please\s+|hey\s+jarvis\s+|jarvis\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:draw|paint|sketch|illustrate|make|create|generate|show)\s+(?:me\s+)?(?:(?:a|an|the|some)\s+)?(?:picture|image|photo|drawing|sketch|illustration|artwork|painting)?\s*(?:of\s+|showing\s+)?/i;
-function picturePrompt(text: string): string {
-  if (!PICTURE_START.test(text) || !PICTURE_WORD.test(text)) return '';
-  const cleaned = text.replace(PICTURE_STRIP, '').replace(/[?.!]+$/, '').trim();
-  return cleaned || '';
-}
 
 const readStore = (key: string, fallback: string) => {
   try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
@@ -320,7 +310,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         if (!url) {
           const made = await drawPicture(drawWhat, ctrl.signal);
           if (!made.url) {
-            setLast({ text: `Could not draw the picture. ${made.error || ''}`.trim(), streaming: false, error: true });
+            setLast({ text: `Could not draw the picture.${note} ${made.error || ''}`.trim(), streaming: false, error: true });
             return;
           }
           url = made.url;
