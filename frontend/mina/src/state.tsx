@@ -8,6 +8,7 @@ import {
 } from './lib/ai';
 import { AUTO_MODEL, TASK_LABELS, detectOnlineTask } from './lib/onlineAuto';
 import { memoryPrompt } from './lib/memoryPrompt';
+import { keepHistory } from './lib/chatHistory';
 
 export type Msg = {
   role: 'user' | 'jarvis';
@@ -435,7 +436,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     }
 
     const userTurn: ChatTurn = { role: 'user', content: t };
-    const history: ChatTurn[] = [...turns.current, userTurn].slice(-16);
+    const history: ChatTurn[] = keepHistory([...turns.current, userTurn]);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const started = performance.now();
@@ -453,12 +454,14 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
     try {
       // Saved memory travels with every question, so a new chat or a refresh remembers the user.
-      let system = systemFor(replyLanguage);
+      let memoryBlock = '';
       try {
-        const memory = await getMemory();
-        const block = memoryPrompt(memory);
-        if (block) system = `${system} ${block}`;
+        memoryBlock = memoryPrompt(await getMemory());
       } catch { /* chat still works without memory */ }
+      // The language rule stays last, where small local models follow it best.
+      const system = memoryBlock
+        ? `${SYSTEM_RULES} ${memoryBlock} ${LANGUAGE_RULE[replyLanguage]}`
+        : systemFor(replyLanguage);
       if (source === 'local') {
         await streamLocal({ model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
       } else {

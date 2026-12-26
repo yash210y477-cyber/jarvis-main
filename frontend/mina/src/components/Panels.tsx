@@ -16,6 +16,7 @@ const ghost = 'rounded-full border-2 border-[#D7E2EA] text-[#D7E2EA] font-medium
 function Memory() {
   const [notes, setNotes] = useState<string[]>([]);
   const [facts, setFacts] = useState<MemoryFact[]>([]);
+  const [profile, setProfile] = useState<Record<string, string>>({});
   const [offline, setOffline] = useState(false);
   const [t, setT] = useState('');
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -27,7 +28,7 @@ function Memory() {
     const c = await getChats();
     if (c) setChats(c);
     if (!m) { setOffline(true); return; }
-    setOffline(false); setNotes(m.notes); setFacts(m.facts);
+    setOffline(false); setNotes(m.notes); setFacts(m.facts); setProfile(m.profile ?? {});
   };
   usePolling(load);
 
@@ -69,6 +70,15 @@ function Memory() {
 
         {offline && <p className="font-light opacity-70 mb-3">Backend not reachable — memory needs it running.</p>}
 
+        {Object.values(profile).some((value) => String(value || '').trim()) && (
+          <p className="font-medium uppercase tracking-widest text-xs opacity-70 mb-2">Saved profile</p>
+        )}
+        {Object.entries(profile).filter(([, value]) => String(value || '').trim()).map(([key, value]) => (
+          <div key={key} className="flex justify-between items-center gap-3 py-3 border-t border-[#D7E2EA]/15 font-light">
+            <span><span className="opacity-60">{key.replace(/_/g, ' ')}:</span> {value}</span>
+            <button aria-label={`Forget ${key}`} onClick={() => forgetFact(key)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70"><Trash2 size={16} /></button>
+          </div>
+        ))}
         {facts.length > 0 && (
           <p className="font-medium uppercase tracking-widest text-xs opacity-70 mb-2">Learned in chat</p>
         )}
@@ -79,7 +89,7 @@ function Memory() {
           </div>
         ))}
 
-        {notes.length === 0 && facts.length === 0 && <p className="font-light opacity-60 flex items-center gap-2"><Brain size={16} /> Nothing remembered yet.</p>}
+        {notes.length === 0 && facts.length === 0 && !Object.values(profile).some((value) => String(value || '').trim()) && <p className="font-light opacity-60 flex items-center gap-2"><Brain size={16} /> Nothing remembered yet.</p>}
         {notes.map((n, i) => (
           <div key={i} className="flex justify-between items-center gap-3 py-3 border-t border-[#D7E2EA]/15 font-light">
             <span>{n}</span><button aria-label="Forget" onClick={() => forgetNote(i)} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 text-[#D7E2EA] cursor-pointer hover:opacity-70"><Trash2 size={16} /></button>

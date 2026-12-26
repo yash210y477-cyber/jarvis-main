@@ -326,7 +326,8 @@ export async function listModels(provider: ProviderId, key: string, signal?: Abo
         const image = /image|imagen|nano-banana/i.test(id);
         return { id, label: String(m.displayName || m.name || '').replace(/^models\//, ''), image: image || undefined };
       })
-      .filter((m) => m.id && (m.image || !/tts|transcrib|lyria|robotic|computer-use|deep-research|embed/i.test(m.id)))
+      // Preview coding-agent models such as antigravity refuse normal multi-turn chat.
+      .filter((m) => m.id && (m.image || !/tts|transcrib|lyria|robotic|computer-use|deep-research|embed|antigravity/i.test(m.id)))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
   if (provider === 'groq') {
