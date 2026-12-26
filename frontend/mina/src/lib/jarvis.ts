@@ -11,7 +11,7 @@ const post = async (path: string, body: unknown) => {
   return r.json();
 };
 
-// ---- login: who is asking, and the models this server offers ----
+// ---- login: who is asking ----
 export type Me = { username: string; name: string; authed: boolean; owner: boolean };
 
 export async function getMe(): Promise<Me | null> {
@@ -20,14 +20,6 @@ export async function getMe(): Promise<Me | null> {
     if (r.status === 401) { window.location.replace(`${API}/login`); return null; }
     const d = await r.json();
     return { username: d.username ?? '', name: d.name ?? '', authed: !!d.authed, owner: !!d.owner };
-  } catch { return null; }
-}
-
-export async function getModels(): Promise<string[] | null> {
-  try {
-    const r = await fetch(`${API}/capabilities`);
-    const d = await r.json();
-    return Array.isArray(d.models) ? d.models : null;
   } catch { return null; }
 }
 
@@ -303,7 +295,7 @@ export async function getMemory(): Promise<MemoryData | null> {
 
 export async function addMemoryNote(text: string): Promise<string[] | null> {
   try {
-    const r = await fetch(`${API}/memory`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    const r = await fetch(`${API}/memory`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify({ text }) });
     const d = await r.json();
     return d.notes ?? null;
   } catch { return null; }

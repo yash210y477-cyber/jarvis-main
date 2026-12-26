@@ -43,19 +43,7 @@ class Settings:
     # APPLICATION
     # ==========================================================
 
-    APP_NAME = "JARVIS"
-
     APP_VERSION = "1.0.0"
-
-    DEBUG = True
-
-    # ==========================================================
-    # NETWORK
-    # ==========================================================
-
-    REQUEST_TIMEOUT = 60
-
-    MAX_RETRIES = 2
 
     # Optional extra secret for state-changing requests (X-Jarvis-Token).
     LOCAL_TOKEN = os.getenv("JARVIS_LOCAL_TOKEN", "")
@@ -281,14 +269,6 @@ class Settings:
     # The only server provider is a local Ollama model. No server AI key is
     # read or used; chat with an Online key runs in the user's own browser.
     PROVIDER_PRIORITY = ["ollama"]
-
-    # ==========================================================
-    # LOGGING
-    # ==========================================================
-
-    LOG_LEVEL = "INFO"
-
-    LOG_FORMAT = "%(asctime)s | %(levelname)s | %(message)s"
 
 
 settings = Settings()

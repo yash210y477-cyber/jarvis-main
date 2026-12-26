@@ -4,7 +4,7 @@ import { useJarvis } from '../state';
 import { canDownloadModel, downloadButtonHint, planModelDownload } from '../lib/localDownload';
 import { AUTO_MODEL } from '../lib/onlineAuto';
 import {
-  AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, pullLocalModel, removeKey, saveKey, testKey,
+  AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, pullLocalModel, removeKey, saveKey,
   type AIModel, type ProviderId,
 } from '../lib/ai';
 
@@ -154,6 +154,7 @@ function LocalControls() {
       setConnected(false);
       setErr({ message: error.message, hint: error.hint });
       setMsg('');
+      setGuide(true);
     } finally { setBusy(false); }
   };
 

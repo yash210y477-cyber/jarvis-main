@@ -23,7 +23,7 @@ export type Status = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type ReplyLanguage = 'auto' | 'english' | 'hinglish';
 
 type Ctx = {
-  messages: Msg[]; status: Status; model: string; mode: string; setMode: (m: string) => void;
+  messages: Msg[]; status: Status; model: string;
   voiceReplies: boolean; setVoiceReplies: (v: boolean) => void;
   userName: string; authed: boolean; owner: boolean; logout: () => void;
   source: Source | null; chooseSource: (s: Source) => void;
@@ -76,7 +76,6 @@ const writeStore = (key: string, value: string) => {
 export function JarvisProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [status, setStatus] = useState<Status>('idle');
-  const [mode, setMode] = useState('Assistant');
   const [voiceReplies, setVoiceReplies] = useState(true);
   const [userName, setUserName] = useState('');
   const [authed, setAuthed] = useState(false);
@@ -542,7 +541,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
   return (
     <C.Provider value={{
-      messages, status, model: modelLabel, mode, setMode,
+      messages, status, model: modelLabel,
       voiceReplies, setVoiceReplies, userName, authed, owner, logout,
       source, chooseSource, replyLanguage, chooseReplyLanguage, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
       streaming, stop, send, toggleMic, jarvisSays, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },

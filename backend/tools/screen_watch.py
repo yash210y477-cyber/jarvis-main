@@ -98,15 +98,6 @@ class ScreenWatcher:
 
         return {"success": False, "watching": False, "error": self.error}
 
-        self.error = ""
-        self.running = True
-
-        self.thread = threading.Thread(target=self._loop, daemon=True)
-
-        self.thread.start()
-
-        return {"success": True, "watching": True, "message": "Watching your screen."}
-
     def stop(self) -> dict:
 
         self.running = False

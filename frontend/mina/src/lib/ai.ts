@@ -13,11 +13,11 @@ export type Source = 'local' | 'online';
 export type ProviderId = 'gemini' | 'groq' | 'openrouter';
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
-export const OLLAMA = 'http://localhost:11434';
-export const OLLAMA_KEEP_ALIVE = '5m';
+const OLLAMA = 'http://localhost:11434';
+const OLLAMA_KEEP_ALIVE = '5m';
 // One model in memory, a small context and a few threads keep the PC cool.
 // num_predict caps a long or runaway reply, so one answer cannot hang the PC.
-export const OLLAMA_OPTIONS = { num_ctx: 4096, num_thread: 4, num_predict: 512 };
+const OLLAMA_OPTIONS = { num_ctx: 4096, num_thread: 4, num_predict: 512 };
 
 export const LOCAL_MODEL_HINT = 'llama3.2:3b';
 
@@ -355,12 +355,6 @@ export async function listModels(provider: ProviderId, key: string, signal?: Abo
     .sort((a, b) => Number(!!b.free) - Number(!!a.free) || a.id.localeCompare(b.id));
 }
 
-export async function testKey(provider: ProviderId, key: string): Promise<number> {
-  const models = await listModels(provider, key);
-  if (!models.length) throw new AIError(`${providerInfo(provider).name} accepted the key but returned no models.`);
-  return models.length;
-}
-
 // -----------------------------
 // AUTO: PICK PROVIDER + MODEL
 // -----------------------------
@@ -369,10 +363,10 @@ export async function testKey(provider: ProviderId, key: string): Promise<number
 const autoCache = new Map<ProviderId, { keyRef: string; at: number; models: AIModel[] }>();
 const AUTO_CACHE_MS = 5 * 60 * 1000;
 
-async function autoModels(provider: ProviderId, key: string): Promise<AIModel[]> {
+async function autoModels(provider: ProviderId, key: string, signal?: AbortSignal): Promise<AIModel[]> {
   const hit = autoCache.get(provider);
   if (hit && hit.keyRef === key && Date.now() - hit.at < AUTO_CACHE_MS) return hit.models;
-  const models = await listModels(provider, key);
+  const models = await listModels(provider, key, signal);
   autoCache.set(provider, { keyRef: key, at: Date.now(), models });
   return models;
 }
@@ -395,7 +389,7 @@ export async function resolveAutoPick(task: OnlineTask, signal?: AbortSignal): P
   const errors: AIError[] = [];
   await Promise.all(ready.map(async (id) => {
     try {
-      catalogs.push({ provider: id, models: await autoModels(id, keys[id] as string) });
+      catalogs.push({ provider: id, models: await autoModels(id, keys[id] as string, signal) });
     } catch (e: any) {
       if (e?.name === 'AbortError') throw e;
       errors.push(e instanceof AIError ? e : new AIError(`Could not load ${providerInfo(id).name} models.`));

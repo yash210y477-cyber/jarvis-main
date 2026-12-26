@@ -214,8 +214,6 @@ STATIC_DIR = Path(__file__).parent / "static"
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-MEMORY_FILE = Path(__file__).parent / "data" / "memory.json"
-
 MODES = ["assistant", "coder", "researcher", "friend"]
 
 INTENTS = [
