@@ -136,8 +136,14 @@ function Models() {
   );
 }
 
+const REPLY_LANGUAGES: LanguageOption[] = [
+  { id: 'auto', label: "Auto (match the user's language)" },
+  { id: 'english', label: 'English' },
+  { id: 'hinglish', label: 'Hinglish' },
+];
+
 function SettingsPanel() {
-  const { voiceReplies, setVoiceReplies, authed, owner } = useJarvis();
+  const { voiceReplies, setVoiceReplies, authed, owner, replyLanguage, chooseReplyLanguage } = useJarvis();
   const [curPass, setCurPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [passNote, setPassNote] = useState('');
@@ -154,23 +160,32 @@ function SettingsPanel() {
   const [voice, setVoice] = useState('');
   const [inUse, setInUse] = useState('');
   const [note, setNote] = useState('');
-  const [languages, setLanguages] = useState<LanguageOption[]>([]);
-  const [mode, setMode] = useState('');
+  const [languages, setLanguages] = useState<LanguageOption[]>(REPLY_LANGUAGES);
+  const [mode, setMode] = useState(replyLanguage);
   const [langNote, setLangNote] = useState('');
 
   useEffect(() => {
     getVoices().then((d) => { if (d) { setVoices(d.voices); setVoice(d.current); setInUse(d.current); } });
-    getLanguage().then((d) => { if (d) { setLanguages(d.options); setMode(d.mode); } });
+    getLanguage().then((d) => {
+      if (!d || !d.options.length) return;
+      const saved: 'auto' | 'english' | 'hinglish' = d.mode === 'english' || d.mode === 'hinglish' ? d.mode : 'auto';
+      setLanguages(d.options);
+      setMode(saved);
+      chooseReplyLanguage(saved);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const chooseLanguage = async (id: string) => {
-    const d = await setLanguage(id);
-    if (d?.success) {
-      setMode(id);
-      setLangNote(`Replies will be in ${languages.find((l) => l.id === id)?.label ?? id}.`);
-    } else {
-      setLangNote(d?.error ?? 'Could not change the reply language.');
-    }
+    const next: 'auto' | 'english' | 'hinglish' = id === 'english' ? 'english' : id === 'hinglish' ? 'hinglish' : 'auto';
+    // Browser chat reads this right away; the server copy is for the server brain.
+    chooseReplyLanguage(next);
+    setMode(next);
+    const label = languages.find((l) => l.id === next)?.label ?? next;
+    const d = await setLanguage(next);
+    setLangNote(d?.success
+      ? `Replies will be in ${label}.`
+      : `Saved in this browser. ${d?.error ?? 'The server copy could not be saved.'}`);
   };
 
   const label = (id: string) => {
@@ -206,17 +221,15 @@ function SettingsPanel() {
     <div id="settings">
       <Head>Settings</Head>
       <div className={box + ' flex flex-col gap-4'}>
-        {languages.length > 0 && (
-          <label className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base">
-            Reply language
-            <div className="flex flex-wrap gap-3 items-center">
-              <select value={mode} onChange={(e) => chooseLanguage(e.target.value)} className="bg-[#0C0C0C] border border-[#D7E2EA]/40 rounded-full px-4 py-2 text-sm cursor-pointer">
-                {languages.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-              </select>
-            </div>
+        <label className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base">
+          Reply language
+          <div className="flex flex-wrap gap-3 items-center">
+            <select value={mode} onChange={(e) => chooseLanguage(e.target.value)} className="bg-[#0C0C0C] border border-[#D7E2EA]/40 rounded-full px-4 py-2 text-sm cursor-pointer">
+              {languages.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select>
             {langNote && <span className="text-[11px] normal-case tracking-normal opacity-70">{langNote}</span>}
-          </label>
-        )}
+          </div>
+        </label>
         <label className="flex justify-between items-center gap-4 cursor-pointer font-medium uppercase tracking-widest text-sm sm:text-base">
           Spoken replies
           <input type="checkbox" checked={voiceReplies} onChange={(e) => setVoiceReplies(e.target.checked)} className="w-5 h-5 accent-[#A8651F]" />

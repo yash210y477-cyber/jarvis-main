@@ -17,12 +17,14 @@ export type Msg = {
   firstWord?: number;
 };
 export type Status = 'idle' | 'listening' | 'thinking' | 'speaking';
+export type ReplyLanguage = 'auto' | 'english' | 'hinglish';
 
 type Ctx = {
   messages: Msg[]; status: Status; model: string; mode: string; setMode: (m: string) => void;
   voiceReplies: boolean; setVoiceReplies: (v: boolean) => void;
   userName: string; authed: boolean; owner: boolean; logout: () => void;
   source: Source | null; chooseSource: (s: Source) => void;
+  replyLanguage: ReplyLanguage; chooseReplyLanguage: (l: ReplyLanguage) => void;
   localModel: string; chooseLocalModel: (m: string) => void;
   provider: ProviderId; chooseProvider: (p: ProviderId) => void;
   onlineModel: string; chooseOnlineModel: (m: string) => void;
@@ -33,14 +35,22 @@ type Ctx = {
 const C = createContext<Ctx>(null as unknown as Ctx);
 export const useJarvis = () => useContext(C);
 
-const SYSTEM = [
+const SYSTEM_RULES = [
   'You are JARVIS, a helpful personal AI assistant.',
   'Answer accurately. If you do not know something, say so.',
-  'Reply in the same language the user writes in: English, Hindi or Hinglish.',
   'Remember facts the user shares in this chat, like their name or what they asked earlier, and use them in later replies.',
   'If you are not sure about a fact, say so instead of guessing.',
   'Keep answers clear and concise. Use Markdown.',
 ].join(' ');
+
+// The Reply language choice in Settings. "auto" follows the user's language;
+// "hinglish" makes English questions get Hinglish answers.
+const LANGUAGE_RULE: Record<ReplyLanguage, string> = {
+  auto: 'Reply in the same language the user writes in: English, Hindi or Hinglish.',
+  english: 'Always reply in simple English, even if the user writes in Hindi or Hinglish.',
+  hinglish: 'Always reply in Hinglish: Hindi words written in Latin letters (A-Z), mixed with simple English words, even when the user writes in English. Never use Devanagari letters. Example: "France ki rajdhani Paris hai."',
+};
+const systemFor = (language: ReplyLanguage) => `${SYSTEM_RULES} ${LANGUAGE_RULE[language]}`;
 
 // "Draw a picture of a cat" and similar phrases make a real picture through
 // the server's keyless drawing service, without any AI model or key.
@@ -75,6 +85,10 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     return saved === 'local' || saved === 'online' ? saved : null;
   });
   const [localModel, setLocalModel] = useState(() => readStore('jarvis_local_model', ''));
+  const [replyLanguage, setReplyLanguage] = useState<ReplyLanguage>(() => {
+    const saved = readStore('jarvis_reply_language', 'auto');
+    return saved === 'english' || saved === 'hinglish' ? saved : 'auto';
+  });
   const [provider, setProvider] = useState<ProviderId>(() => {
     const saved = readStore('jarvis_provider', 'groq');
     return saved === 'gemini' || saved === 'groq' || saved === 'openrouter' ? saved : 'groq';
@@ -200,6 +214,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   // Choices (only a click changes them)
   // ---------------------------------------------------------
   const chooseSource = (s: Source) => { setSource(s); writeStore('jarvis_source', s); };
+  const chooseReplyLanguage = (l: ReplyLanguage) => { setReplyLanguage(l); writeStore('jarvis_reply_language', l); };
   const chooseLocalModel = (m: string) => { setLocalModel(m); writeStore('jarvis_local_model', m); };
   const chooseProvider = (p: ProviderId) => { setProvider(p); writeStore('jarvis_provider', p); };
   const chooseOnlineModel = (m: string) => {
@@ -334,9 +349,9 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
     try {
       if (source === 'local') {
-        await streamLocal({ model: modelId, messages: history, system: SYSTEM, onDelta, signal: ctrl.signal });
+        await streamLocal({ model: modelId, messages: history, system: systemFor(replyLanguage), onDelta, signal: ctrl.signal });
       } else {
-        await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system: SYSTEM, onDelta, signal: ctrl.signal });
+        await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system: systemFor(replyLanguage), onDelta, signal: ctrl.signal });
       }
     } catch (e: any) {
       if (e?.name === 'AbortError') stopped = true;
@@ -428,7 +443,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     <C.Provider value={{
       messages, status, model: modelLabel, mode, setMode,
       voiceReplies, setVoiceReplies, userName, authed, owner, logout,
-      source, chooseSource, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
+      source, chooseSource, replyLanguage, chooseReplyLanguage, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
       streaming, stop, send, toggleMic, jarvisSays, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },
     }}>
       {children}
