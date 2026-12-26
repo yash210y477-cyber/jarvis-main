@@ -1,4 +1,5 @@
 import { validModelName } from './localDownload';
+import { planOnlineAuto, type AutoPick, type OnlineTask, type ProviderCatalog } from './onlineAuto';
 
 // AI sources that run from the browser:
 //  - Local: Ollama on the user's own computer (http://localhost:11434)
@@ -255,7 +256,7 @@ export async function streamLocal(opts: {
 // ONLINE: USER'S OWN API KEY
 // -----------------------------
 
-export type AIModel = { id: string; label: string; free?: boolean };
+export type AIModel = { id: string; label: string; free?: boolean; image?: boolean };
 
 // A provider error must never print the user's key, even if the reply echoes it.
 const hideKey = (text: string, key: string) => (key ? text.split(key).join('***') : text);
@@ -317,10 +318,15 @@ export async function listModels(provider: ProviderId, key: string, signal?: Abo
   if (!r.ok) throw await providerError(r, provider, clean);
   const d = await r.json().catch(() => ({}) as any);
   if (provider === 'gemini') {
+    // Keep chat and image models; speech and tool-only models are not for chat.
     return ((d.models || []) as any[])
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map((m) => ({ id: String(m.name || '').replace(/^models\//, ''), label: String(m.displayName || m.name || '').replace(/^models\//, '') }))
-      .filter((m) => m.id)
+      .map((m) => {
+        const id = String(m.name || '').replace(/^models\//, '');
+        const image = /image|imagen|nano-banana/i.test(id);
+        return { id, label: String(m.displayName || m.name || '').replace(/^models\//, ''), image: image || undefined };
+      })
+      .filter((m) => m.id && (m.image || !/tts|transcrib|lyria|robotic|computer-use|deep-research|embed/i.test(m.id)))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
   if (provider === 'groq') {
@@ -334,12 +340,16 @@ export async function listModels(provider: ProviderId, key: string, signal?: Abo
   return ((d.data || []) as any[])
     .filter((m) => {
       const out = m?.architecture?.output_modalities;
-      return (!Array.isArray(out) || out.includes('text')) && !/embed/i.test(String(m.id || ''));
+      const outputs = Array.isArray(out) ? out : ['text'];
+      return (outputs.includes('text') || outputs.includes('image'))
+        && !/embed|lyria|tts|whisper|transcrib|audio|speech|guard|moderation/i.test(String(m.id || ''));
     })
     .map((m) => {
       const p = m.pricing || {};
       const free = Number(p.prompt) === 0 && Number(p.completion) === 0;
-      return { id: String(m.id || ''), label: String(m.name || m.id || ''), free };
+      const out = m?.architecture?.output_modalities;
+      const image = Array.isArray(out) && out.includes('image');
+      return { id: String(m.id || ''), label: String(m.name || m.id || ''), free, image: image || undefined };
     })
     .filter((m) => m.id)
     .sort((a, b) => Number(!!b.free) - Number(!!a.free) || a.id.localeCompare(b.id));
@@ -349,6 +359,149 @@ export async function testKey(provider: ProviderId, key: string): Promise<number
   const models = await listModels(provider, key);
   if (!models.length) throw new AIError(`${providerInfo(provider).name} accepted the key but returned no models.`);
   return models.length;
+}
+
+// -----------------------------
+// AUTO: PICK PROVIDER + MODEL
+// -----------------------------
+
+// Short cache so Auto does not reload model lists on every message. Memory only.
+const autoCache = new Map<ProviderId, { keyRef: string; at: number; models: AIModel[] }>();
+const AUTO_CACHE_MS = 5 * 60 * 1000;
+
+async function autoModels(provider: ProviderId, key: string): Promise<AIModel[]> {
+  const hit = autoCache.get(provider);
+  if (hit && hit.keyRef === key && Date.now() - hit.at < AUTO_CACHE_MS) return hit.models;
+  const models = await listModels(provider, key);
+  autoCache.set(provider, { keyRef: key, at: Date.now(), models });
+  return models;
+}
+
+export type AutoChoice = { pick: AutoPick | null; key: string; error?: string };
+
+/** Pick the provider and model for this task using the keys saved on this device. */
+export async function resolveAutoPick(task: OnlineTask, signal?: AbortSignal): Promise<AutoChoice> {
+  const keys: Partial<Record<ProviderId, string>> = {};
+  for (const p of PROVIDERS) {
+    const found = loadKey(p.id).key.trim();
+    if (found) keys[p.id] = found;
+  }
+  const ready = PROVIDERS.map((p) => p.id).filter((id) => keys[id]);
+  if (!ready.length) {
+    return { pick: null, key: '', error: 'Add your own Groq, Gemini or OpenRouter API key first. Online models stay off without your own key.' };
+  }
+
+  const catalogs: ProviderCatalog[] = [];
+  const errors: AIError[] = [];
+  await Promise.all(ready.map(async (id) => {
+    try {
+      catalogs.push({ provider: id, models: await autoModels(id, keys[id] as string) });
+    } catch (e: any) {
+      if (e?.name === 'AbortError') throw e;
+      errors.push(e instanceof AIError ? e : new AIError(`Could not load ${providerInfo(id).name} models.`));
+    }
+  }));
+
+  const pick = planOnlineAuto(task, catalogs);
+  if (pick && keys[pick.provider]) return { pick, key: keys[pick.provider] as string };
+
+  if (task === 'image') {
+    return { pick: null, key: '', error: errors[0] ? `${errors[0].message} ${errors[0].hint}`.trim() : 'No saved key has an image model.' };
+  }
+  const first = errors[0];
+  return {
+    pick: null,
+    key: '',
+    error: first
+      ? [first.message, first.hint].filter(Boolean).join(' ')
+      : 'Auto found no chat model in your saved keys. Press "Test key" in Models → Online (my API key).',
+  };
+}
+
+/** Make one picture with the user's own key (Gemini or OpenRouter image model). */
+export async function generateImageOnline(opts: {
+  provider: ProviderId;
+  key: string;
+  model: string;
+  prompt: string;
+  signal: AbortSignal;
+}): Promise<{ url: string }> {
+  const key = (opts.key || '').trim();
+  if (!key) throw new AIError('Add your own API key first.', 'Online models stay off without your own key.');
+  const prompt = (opts.prompt || '').trim();
+  if (!prompt) throw new AIError('Tell me what to draw.');
+
+  if (opts.provider === 'gemini') {
+    let r: Response;
+    try {
+      r = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(opts.model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+        signal: opts.signal,
+        cache: 'no-store',
+      });
+    } catch (e) {
+      if ((e as any)?.name === 'AbortError') throw e;
+      throw networkError(opts.provider);
+    }
+    if (!r.ok) throw await providerError(r, opts.provider, key);
+    const d = await r.json().catch(() => ({}) as any);
+    const parts = d?.candidates?.[0]?.content?.parts || [];
+    for (const part of parts) {
+      const data = part?.inlineData?.data || part?.inline_data?.data;
+      if (data) {
+        const mime = part?.inlineData?.mimeType || part?.inline_data?.mime_type || 'image/png';
+        return { url: `data:${mime};base64,${data}` };
+      }
+    }
+    const blocked = d?.promptFeedback?.blockReason;
+    if (blocked) throw new AIError(`Gemini blocked this prompt (${blocked}).`, 'Try a different picture description.');
+    const said = parts.map((p: any) => p?.text || '').join(' ').trim().slice(0, 160);
+    throw new AIError(`Gemini did not return an image${said ? `: ${hideKey(said, key)}` : '.'}`, 'Try a simpler picture description.');
+  }
+
+  if (opts.provider === 'openrouter') {
+    let r: Response;
+    try {
+      r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`,
+          'HTTP-Referer': window.location.origin,
+          'X-Title': 'JARVIS',
+        },
+        body: JSON.stringify({ model: opts.model, messages: [{ role: 'user', content: prompt }], modalities: ['image', 'text'] }),
+        signal: opts.signal,
+        cache: 'no-store',
+      });
+    } catch (e) {
+      if ((e as any)?.name === 'AbortError') throw e;
+      throw networkError(opts.provider);
+    }
+    if (!r.ok) throw await providerError(r, opts.provider, key);
+    const d = await r.json().catch(() => ({}) as any);
+    const msg = d?.choices?.[0]?.message || {};
+    let url = '';
+    if (Array.isArray(msg.images)) {
+      const first = msg.images[0];
+      url = first?.image_url?.url || first?.url || (typeof first === 'string' ? first : '');
+    }
+    if (!url && Array.isArray(msg.content)) {
+      for (const part of msg.content) {
+        const found = part?.image_url?.url || part?.url;
+        if (found) { url = found; break; }
+      }
+    }
+    if (!url) {
+      const said = typeof msg.content === 'string' ? msg.content.trim().slice(0, 160) : '';
+      throw new AIError(`OpenRouter did not return an image${said ? `: ${hideKey(said, key)}` : '.'}`, 'Try a simpler picture description.');
+    }
+    return { url };
+  }
+
+  throw new AIError(`${providerInfo(opts.provider).name} cannot make pictures.`, 'Auto uses a Gemini or OpenRouter image model, or the built-in drawing.');
 }
 
 export async function streamOnline(opts: {

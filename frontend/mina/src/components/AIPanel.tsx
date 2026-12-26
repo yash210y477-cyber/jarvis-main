@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, KeyRound, Laptop, Cloud, Trash2, RefreshCw, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import { useJarvis } from '../state';
 import { canDownloadModel, downloadButtonHint, planModelDownload } from '../lib/localDownload';
+import { AUTO_MODEL } from '../lib/onlineAuto';
 import {
   AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, pullLocalModel, removeKey, saveKey, testKey,
   type AIModel, type ProviderId,
@@ -240,7 +241,10 @@ function OnlineControls() {
       setKey(useKey);
       setModels(found);
       setMsg(`Key works. ${found.length} model(s) loaded${found.some((m) => m.free) ? ' (free models marked with verified price 0)' : ''}. ` + (remember ? 'Key saved on this device.' : 'Key saved for this session only.'));
-      if (!found.some((m) => m.id === onlineModel)) chooseOnlineModel(found[0]?.id || '');
+      // Keep a valid manual pick, but default to Auto and keep Auto when chosen.
+      if (onlineModel === AUTO_MODEL || !onlineModel || !found.some((m) => m.id === onlineModel)) {
+        chooseOnlineModel(AUTO_MODEL);
+      }
     } catch (e: any) {
       const error = e instanceof AIError ? e : new AIError(String(e?.message || e || 'Test failed.'));
       setErr({ message: error.message, hint: error.hint });
@@ -268,6 +272,10 @@ function OnlineControls() {
     removeKey(provider);
     setKey(''); setModels([]); setErr(null); setMsg('Key deleted from this browser.');
   };
+
+  // Auto works from any saved key on this device, not only the selected provider.
+  const hasAnyKey = PROVIDERS.some((p) => !!loadKey(p.id).key) || !!key.trim();
+  const chatModels = models.filter((m) => !m.image);
 
   return (
     <div className="flex flex-col gap-3">
@@ -325,21 +333,30 @@ function OnlineControls() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[10px] uppercase tracking-widest opacity-80 flex-1 min-w-[220px]">
           Model from {info.name}
-          <select aria-label={`${info.name} model`} value={onlineModel} disabled={!models.length} onChange={(e) => chooseOnlineModel(e.target.value)} className={selectCls}>
-            <option value="">{models.length ? 'Pick a model...' : key ? 'Press "Test key" to load models' : 'Add your key to turn on Online models'}</option>
-            {models.map((m) => (
+          <select aria-label={`${info.name} model`} value={onlineModel} disabled={!hasAnyKey} onChange={(e) => chooseOnlineModel(e.target.value)} className={selectCls}>
+            <option value="">{models.length ? 'Pick a model...' : hasAnyKey ? 'Press "Test key" to load models, or use Auto' : 'Add your key to turn on Online models'}</option>
+            <option value={AUTO_MODEL}>Auto — JARVIS picks the provider and model for each task</option>
+            {chatModels.map((m) => (
               <option key={m.id} value={m.id}>{m.label}{m.free ? ' — FREE (verified)' : ''}</option>
             ))}
-            {onlineModel && !models.some((m) => m.id === onlineModel) && <option value={onlineModel}>{onlineModel} (saved)</option>}
+            {onlineModel && onlineModel !== AUTO_MODEL && !chatModels.some((m) => m.id === onlineModel) && <option value={onlineModel}>{onlineModel} (saved)</option>}
           </select>
         </label>
       </div>
 
+      {onlineModel === AUTO_MODEL && (
+        <p className="text-[11px] opacity-80 font-light rounded-2xl border border-[#D9963A]/40 bg-[#D9963A]/10 p-3">
+          <b>Auto is on.</b> JARVIS picks Groq, Gemini or OpenRouter and the best model for each task — normal chat, coding,
+          reasoning and pictures — using only the keys saved on this device. If no saved key has an image model, pictures
+          use the built-in drawing. A wrong pick never retries by itself: you get a clear error.
+        </p>
+      )}
+
       <p className="text-[11px] opacity-70 font-light flex items-start gap-2">
         <ShieldCheck size={14} className="shrink-0 mt-0.5" />
-        Your key stays in this browser and is sent only to {info.name}, never to the JARVIS server, logs or database.
-        Your messages are sent to {info.name} to get an answer; a copy of the chat is saved in your JARVIS account history.
-        {!key && ' Online models stay off until you add your own key.'}
+        Your key stays in this browser and is sent only to the provider you picked (or the one Auto picks), never to the JARVIS server, logs or database.
+        Your messages and saved memory notes are sent to that provider to get an answer; a copy of the chat is saved in your JARVIS account history.
+        {!hasAnyKey && ' Online models stay off until you add your own key.'}
       </p>
     </div>
   );

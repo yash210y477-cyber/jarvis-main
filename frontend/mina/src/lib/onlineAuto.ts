@@ -1,0 +1,137 @@
+import type { AIModel, ProviderId } from './ai';
+
+/** The "Auto" choice in Online mode: JARVIS picks the provider and model. */
+export const AUTO_MODEL = '__auto__';
+
+export type OnlineTask = 'image' | 'code' | 'reason' | 'chat';
+
+export const TASK_LABELS: Record<OnlineTask, string> = {
+  image: 'picture',
+  code: 'coding',
+  reason: 'reasoning',
+  chat: 'chat',
+};
+
+export type AutoPick = { provider: ProviderId; model: string; task: OnlineTask; why: string };
+export type ProviderCatalog = { provider: ProviderId; models: AIModel[] };
+
+// Models that never answer normal chat (speech, embeddings, guards, images...).
+const NOT_CHAT = /embed|image|imagen|nano-banana|tts|transcrib|lyria|audio|speech|whisper|guard|moderation|robotic|computer-use|deep-research/i;
+
+// Providers to ask first for each task. The order breaks ties.
+const PROVIDER_ORDER: Record<OnlineTask, ProviderId[]> = {
+  chat: ['groq', 'gemini', 'openrouter'],
+  code: ['groq', 'gemini', 'openrouter'],
+  reason: ['gemini', 'openrouter', 'groq'],
+  image: ['gemini', 'openrouter', 'groq'],
+};
+
+const PROVIDER_BASE: Record<OnlineTask, Record<ProviderId, number>> = {
+  chat: { groq: 30, gemini: 26, openrouter: 22 },
+  code: { groq: 28, openrouter: 26, gemini: 24 },
+  reason: { gemini: 30, openrouter: 26, groq: 22 },
+  image: { gemini: 30, openrouter: 25, groq: 0 },
+};
+
+// Known good models, best first. A model that exists in the provider list wins.
+const PREFERRED: Record<ProviderId, Partial<Record<OnlineTask, string[]>>> = {
+  groq: {
+    chat: ['openai/gpt-oss-20b', 'llama-3.1-8b-instant', 'llama-3.3-70b-versatile'],
+    code: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'],
+    reason: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'],
+  },
+  gemini: {
+    chat: ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest'],
+    code: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-flash-latest'],
+    reason: ['gemini-2.5-pro', 'gemini-pro-latest', 'gemini-2.5-flash'],
+    image: ['gemini-2.5-flash-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image-preview'],
+  },
+  openrouter: {
+    chat: ['openrouter/free', 'google/gemma-4-31b-it:free', 'z-ai/glm-5.3:free'],
+    code: ['openrouter/free', 'z-ai/glm-5.3:free', 'qwen/qwen3-coder:free'],
+    reason: ['openrouter/free', 'z-ai/glm-5.3:free'],
+    image: ['google/gemini-2.5-flash-image', 'google/gemini-3.1-flash-image', 'google/gemini-nano-banana-3', 'google/gemini-3-pro-image'],
+  },
+};
+
+/** Guess the kind of task from the user's words. Pictures are handled before this. */
+export function detectOnlineTask(text: string): Exclude<OnlineTask, 'image'> {
+  const t = (text || '').toLowerCase();
+  if (/\b(code|coding|program|script|function|debug|bug|error|python|javascript|typescript|react|sql|html|css|api|algorithm|regex|compile|class|leetcode|refactor|component|backend|frontend)\b/.test(t)) {
+    return 'code';
+  }
+  if (/\d+\s*[+\-*/^%]\s*\d+|\b(calculate|solve|equation|math|derivative|integral|probability|logic|reason|proof|explain|essay|compare|plan|why|how many|sum of|average|difference between)\b/.test(t)) {
+    return 'reason';
+  }
+  return 'chat';
+}
+
+function taskScore(task: OnlineTask, provider: ProviderId, model: AIModel): number {
+  const id = model.id;
+  const low = id.toLowerCase();
+  let score = PROVIDER_BASE[task][provider];
+
+  const prefs = PREFERRED[provider]?.[task] || [];
+  const at = prefs.indexOf(id);
+  if (at >= 0) score += 100 - at * 2;
+
+  if (task === 'image') {
+    if (/flash-image|flash-lite-image/i.test(id)) score += 10;
+    if (/preview/i.test(id)) score -= 2;
+    return score;
+  }
+
+  if (model.free) score += 8;
+  if (/preview/i.test(id)) score -= 2;
+  if (task === 'chat' && /(flash|instant|8b|7b|20b|mini|small|lite|air)/i.test(low)) score += 5;
+  if (task === 'code' && /(coder|code|deepseek|qwen|gpt-oss|kimi|devstral|70b|120b|sonnet)/i.test(low)) score += 8;
+  if (task === 'reason' && /(pro|reason|r1|thinking|o3|o4|120b|70b|deepseek|max|sonnet|opus|ultra|qwen3)/i.test(low)) score += 8;
+  return score;
+}
+
+function why(task: OnlineTask, model: AIModel): string {
+  if (task === 'image') return 'image model';
+  if (model.free) return 'free model';
+  if (task === 'code') return 'coding';
+  if (task === 'reason') return 'reasoning';
+  return 'fast chat';
+}
+
+/**
+ * Pick one provider and model for the task from the providers with a saved key.
+ * Returns null when no usable model exists (the app then falls back clearly).
+ */
+export function planOnlineAuto(task: OnlineTask, catalogs: ProviderCatalog[]): AutoPick | null {
+  let bestPick: AutoPick | null = null;
+  let bestScore = -Infinity;
+  let bestOrder = Infinity;
+
+  const providers = PROVIDER_ORDER[task];
+  for (let order = 0; order < providers.length; order += 1) {
+    const provider = providers[order];
+    const catalog = catalogs.find((item) => item.provider === provider);
+    if (!catalog) continue;
+
+    for (const model of catalog.models) {
+      const id = model.id;
+      if (!id) continue;
+      if (task === 'image') {
+        if (!model.image || /:batch/i.test(id)) continue;
+      } else {
+        if (model.image || NOT_CHAT.test(id)) continue;
+      }
+
+      const score = taskScore(task, provider, model);
+      const better = score > bestScore
+        || (score === bestScore && (order < bestOrder
+          || (order === bestOrder && (!bestPick || id.localeCompare(bestPick.model) < 0))));
+      if (!better) continue;
+
+      bestPick = { provider, model: id, task, why: why(task, model) };
+      bestScore = score;
+      bestOrder = order;
+    }
+  }
+
+  return bestPick;
+}

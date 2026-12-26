@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  appendChat, drawPicture, getMe, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
+  appendChat, drawPicture, getMe, getMemory, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
 } from './lib/jarvis';
 import {
-  AIError, loadKey, providerInfo, streamLocal, streamOnline, type ChatTurn, type ProviderId, type Source,
+  AIError, generateImageOnline, loadKey, providerInfo, resolveAutoPick, streamLocal, streamOnline,
+  type ChatTurn, type ProviderId, type Source,
 } from './lib/ai';
+import { AUTO_MODEL, TASK_LABELS, detectOnlineTask } from './lib/onlineAuto';
+import { memoryPrompt } from './lib/memoryPrompt';
 
 export type Msg = {
   role: 'user' | 'jarvis';
@@ -96,6 +99,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   const [modelFor, setModelFor] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('jarvis_models') || '{}') || {}; } catch { return {}; }
   });
+  const [onlineAuto, setOnlineAuto] = useState(() => readStore('jarvis_online_auto', '') === '1');
   const [streaming, setStreaming] = useState(false);
 
   const rec = useRef<any>(null);
@@ -218,18 +222,25 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   const chooseLocalModel = (m: string) => { setLocalModel(m); writeStore('jarvis_local_model', m); };
   const chooseProvider = (p: ProviderId) => { setProvider(p); writeStore('jarvis_provider', p); };
   const chooseOnlineModel = (m: string) => {
+    if (m === AUTO_MODEL) {
+      setOnlineAuto(true);
+      writeStore('jarvis_online_auto', '1');
+      return;
+    }
+    setOnlineAuto(false);
+    writeStore('jarvis_online_auto', '0');
     setModelFor((prev) => {
       const next = { ...prev, [provider]: m };
       writeStore('jarvis_models', JSON.stringify(next));
       return next;
     });
   };
-  const onlineModel = modelFor[provider] ?? '';
+  const onlineModel = onlineAuto ? AUTO_MODEL : (modelFor[provider] ?? '');
 
   const modelLabel = source === 'local'
     ? `local${localModel ? ` · ${localModel}` : ''}`
     : source === 'online'
-      ? `${providerInfo(provider).name}${onlineModel ? ` · ${onlineModel.split('/').pop()}` : ''}`
+      ? `${providerInfo(provider).name}${onlineAuto ? ' · Auto' : onlineModel ? ` · ${onlineModel.split('/').pop()}` : ''}`
       : 'no AI yet';
 
   // ---------------------------------------------------------
@@ -253,6 +264,13 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const clearBusy = () => {
+    sending.current = false;
+    busy.current = false;
+    setStreaming(false);
+    setStatus('idle');
+  };
+
   const send = async (text: string) => {
     const t = text.trim();
     if (!t || sending.current) return;
@@ -263,6 +281,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       busy.current = true;
       setStreaming(true);
       setStatus('thinking');
+      stopSpeaking();
       setMessages((m) => [
         ...m,
         { role: 'user', text: t },
@@ -272,33 +291,66 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       abortRef.current = ctrl;
       const drawStarted = performance.now();
       try {
-        const made = await drawPicture(drawWhat, ctrl.signal);
-        if (made.url) {
-          const reply = `Here is your picture of ${drawWhat}.\n\n![image](${made.url})`;
-          setLast({
-            text: reply,
-            streaming: false,
-            seconds: Number(((performance.now() - drawStarted) / 1000).toFixed(1)),
-          });
-          const drawTurns: ChatTurn[] = [
-            { role: 'user', content: t },
-            { role: 'assistant', content: `[picture of ${drawWhat}]` },
-          ];
-          turns.current = [...turns.current, ...drawTurns].slice(-16);
-          void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: reply }]);
-          speak(`Here is your picture of ${drawWhat}.`);
-        } else {
-          setLast({ text: `Could not draw the picture. ${made.error || ''}`.trim(), streaming: false, error: true });
+        let url = '';
+        let providerLabel = 'built-in drawing (keyless)';
+        let modelLabel = 'flux';
+        let note = '';
+
+        // Online + Auto: use the user's own image model when a saved key has one.
+        if (source === 'online' && onlineModel === AUTO_MODEL) {
+          setLast({ text: 'Auto is choosing the image model...', model: 'Auto' });
+          const choice = await resolveAutoPick('image', ctrl.signal);
+          if (choice.pick && choice.key) {
+            const providerName = providerInfo(choice.pick.provider).name;
+            try {
+              const made = await generateImageOnline({ provider: choice.pick.provider, key: choice.key, model: choice.pick.model, prompt: drawWhat, signal: ctrl.signal });
+              url = made.url;
+              providerLabel = `${providerName} · Auto (picture)`;
+              modelLabel = choice.pick.model;
+            } catch (err: any) {
+              if (err?.name === 'AbortError') throw err;
+              const reason = err instanceof AIError ? err.message : 'the request failed.';
+              note = ` (${providerName} image model could not be used: ${reason} Built-in drawing was used instead.)`;
+            }
+          } else {
+            note = ' (Auto found no image model in your saved keys, so built-in drawing was used.)';
+          }
         }
+
+        if (!url) {
+          const made = await drawPicture(drawWhat, ctrl.signal);
+          if (!made.url) {
+            setLast({ text: `Could not draw the picture. ${made.error || ''}`.trim(), streaming: false, error: true });
+            return;
+          }
+          url = made.url;
+        }
+
+        const reply = `Here is your picture of ${drawWhat}.${note}\n\n![image](${url})`;
+        setLast({
+          text: reply,
+          streaming: false,
+          provider: providerLabel,
+          model: modelLabel,
+          seconds: Number(((performance.now() - drawStarted) / 1000).toFixed(1)),
+        });
+        const drawTurns: ChatTurn[] = [
+          { role: 'user', content: t },
+          { role: 'assistant', content: `[picture of ${drawWhat}]` },
+        ];
+        turns.current = [...turns.current, ...drawTurns].slice(-16);
+        const savedReply = /^data:/i.test(url) ? `Here is your picture of ${drawWhat}.\n\n[picture of ${drawWhat}]` : reply;
+        void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: savedReply }]);
+        speak(`Here is your picture of ${drawWhat}.`);
       } catch (err: any) {
         if (err?.name === 'AbortError') setLast({ text: '(stopped)', streaming: false });
-        else setLast({ text: 'Could not draw the picture. Try again.', streaming: false, error: true });
+        else {
+          const why = err instanceof AIError ? err.message : 'Try again.';
+          setLast({ text: `Could not draw the picture. ${why}`, streaming: false, error: true });
+        }
       } finally {
         abortRef.current = null;
-        sending.current = false;
-        busy.current = false;
-        setStreaming(false);
-        setStatus('idle');
+        clearBusy();
       }
       return;
     }
@@ -307,31 +359,84 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       jarvisSays('First choose where your AI runs: "Local (Ollama)" or "Online (my API key)".');
       return;
     }
+
     let providerId: ProviderId | null = null;
     let key = '';
     let modelId = localModel;
+    let providerLabel = 'local';
+    let shown = false;
+
     if (source === 'local') {
       if (!localModel) { jarvisSays('Pick an Ollama model first, or press "Check connection" to load your local models.'); return; }
+    } else if (onlineModel === AUTO_MODEL) {
+      // Auto reads the saved keys first, so it needs a moment before streaming.
+      sending.current = true;
+      busy.current = true;
+      setStreaming(true);
+      setStatus('thinking');
+      stopSpeaking();
+      setMessages((m) => [
+        ...m,
+        { role: 'user', text: t },
+        { role: 'jarvis', text: 'Auto is choosing the best provider and model...', streaming: true, model: 'Auto' },
+      ]);
+      shown = true;
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      try {
+        const choice = await resolveAutoPick(detectOnlineTask(t), ctrl.signal);
+        if (ctrl.signal.aborted) {
+          setLast({ text: '(stopped)', streaming: false });
+          abortRef.current = null;
+          clearBusy();
+          return;
+        }
+        if (!choice.pick || !choice.key) {
+          setLast({ text: choice.error || 'Auto could not pick a model. Add your own API key in Models → Online (my API key).', streaming: false, error: true });
+          abortRef.current = null;
+          clearBusy();
+          return;
+        }
+        providerId = choice.pick.provider;
+        key = choice.key;
+        modelId = choice.pick.model;
+        providerLabel = `${providerInfo(providerId).name} · Auto (${TASK_LABELS[choice.pick.task]})`;
+        setLast({ text: '', model: modelId, provider: providerLabel });
+        abortRef.current = null;
+      } catch (err: any) {
+        abortRef.current = null;
+        if (err?.name === 'AbortError') setLast({ text: '(stopped)', streaming: false });
+        else {
+          const error = err instanceof AIError ? err : new AIError('Auto could not choose a model. Try again.');
+          setLast({ text: error.hint ? `${error.message}\n${error.hint}` : error.message, streaming: false, error: true });
+        }
+        clearBusy();
+        return;
+      }
     } else {
       providerId = provider;
       key = loadKey(provider).key;
       if (!key) { jarvisSays(`Add your own ${providerInfo(provider).name} API key first. Online models stay off without your own key.`); return; }
       modelId = onlineModel;
       if (!modelId) { jarvisSays('Pick a model for this provider first, or press "Test key" to load the model list.'); return; }
+      providerLabel = providerInfo(providerId).name;
+    }
+
+    if (!shown) {
+      sending.current = true;
+      busy.current = true;
+      setStreaming(true);
+      setStatus('thinking');
+      stopSpeaking();
+      setMessages((m) => [
+        ...m,
+        { role: 'user', text: t },
+        { role: 'jarvis', text: '', streaming: true, model: modelId, provider: providerLabel },
+      ]);
     }
 
     const userTurn: ChatTurn = { role: 'user', content: t };
     const history: ChatTurn[] = [...turns.current, userTurn].slice(-16);
-    sending.current = true;
-    busy.current = true;
-    setStreaming(true);
-    setStatus('thinking');
-    setMessages((m) => [
-      ...m,
-      { role: 'user', text: t },
-      { role: 'jarvis', text: '', streaming: true, model: modelId, provider: source === 'local' ? 'local' : providerId! },
-    ]);
-
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const started = performance.now();
@@ -348,10 +453,17 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     };
 
     try {
+      // Saved memory travels with every question, so a new chat or a refresh remembers the user.
+      let system = systemFor(replyLanguage);
+      try {
+        const memory = await getMemory();
+        const block = memoryPrompt(memory);
+        if (block) system = `${system} ${block}`;
+      } catch { /* chat still works without memory */ }
       if (source === 'local') {
-        await streamLocal({ model: modelId, messages: history, system: systemFor(replyLanguage), onDelta, signal: ctrl.signal });
+        await streamLocal({ model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
       } else {
-        await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system: systemFor(replyLanguage), onDelta, signal: ctrl.signal });
+        await streamOnline({ provider: providerId!, key, model: modelId, messages: history, system, onDelta, signal: ctrl.signal });
       }
     } catch (e: any) {
       if (e?.name === 'AbortError') stopped = true;
@@ -373,10 +485,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         seconds: Number(((ended - started) / 1000).toFixed(1)),
         firstWord: firstAt ? Number(((firstAt - started) / 1000).toFixed(1)) : undefined,
       });
-      sending.current = false;
-      busy.current = false;
-      setStreaming(false);
-      setStatus('idle');
+      clearBusy();
       if (kept) {
         const keptTurn: ChatTurn = { role: 'assistant', content: kept };
         turns.current = [...history, keptTurn].slice(-16);
@@ -388,10 +497,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     if (failure) {
       const note = failure.hint ? `${failure.message}\n${failure.hint}` : failure.message;
       setLast({ text: note, streaming: false, error: true, seconds: Number(((ended - started) / 1000).toFixed(1)) });
-      sending.current = false;
-      busy.current = false;
-      setStreaming(false);
-      setStatus('idle');
+      clearBusy();
       if (wantMic.current) scheduleRestart();
       return;
     }
@@ -402,10 +508,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         streaming: false,
         error: true,
       });
-      sending.current = false;
-      busy.current = false;
-      setStreaming(false);
-      setStatus('idle');
+      clearBusy();
       return;
     }
 
@@ -415,9 +518,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     const replyTurn: ChatTurn = { role: 'assistant', content: full };
     turns.current = [...history, replyTurn].slice(-16);
     void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: full }]);
-    sending.current = false;
-    setStreaming(false);
-    setStatus('idle');
+    clearBusy();
     speak(plainText(full));
   };
 

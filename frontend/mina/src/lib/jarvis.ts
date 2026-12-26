@@ -64,7 +64,7 @@ let serverVoice = true;
 export function setServerVoice(on: boolean) { serverVoice = on; }
 
 // ---- generated pictures: shown in the chat, saved only when asked ----
-export const imageSrc = (url: string) => (/^https?:/i.test(url) ? url : `${API}${url}`);
+export const imageSrc = (url: string) => (/^(https?:|data:|blob:)/i.test(url) ? url : `${API}${url}`);
 
 /** Draw one keyless picture through the server. No AI key is used or sent. */
 export async function drawPicture(prompt: string, signal?: AbortSignal): Promise<{ url?: string; error?: string }> {
@@ -101,8 +101,11 @@ function browserSave(href: string, name: string): string {
 }
 
 export async function saveImage(nameOrUrl: string): Promise<string> {
-  // A picture may be a local file (/images/x.png) or a full URL from the image
-  // provider; asking the backend for the URL's file name only ever gave a 404.
+  // A picture may be a local file (/images/x.png), a data URL from an image
+  // model, or a full URL; only a local cache name needs the backend.
+  if (/^data:/i.test(nameOrUrl)) {
+    return browserSave(nameOrUrl, 'jarvis-picture.png');
+  }
   if (/^https?:/i.test(nameOrUrl)) {
     const name = decodeURIComponent((nameOrUrl.split('?')[0].split('/').pop() || 'image.png'));
     try {
