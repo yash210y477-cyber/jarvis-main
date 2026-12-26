@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  askJarvis, appendChat, drawPicture, getMe, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
+  appendChat, drawPicture, getMe, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
 } from './lib/jarvis';
 import {
   AIError, loadKey, providerInfo, streamLocal, streamOnline, type ChatTurn, type ProviderId, type Source,
@@ -451,4 +451,3 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export { askJarvis };

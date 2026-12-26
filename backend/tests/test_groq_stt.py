@@ -19,7 +19,6 @@ def test_groq_key_in_env_is_ignored(monkeypatch):
     monkeypatch.setattr(settings, "GROQ_STT", True, raising=False)
     monkeypatch.setattr(stt, "shared", lambda: Local())
 
-    assert stt.network_stt() is False
     assert stt.calls().transcribe(np.zeros(16000, dtype=np.float32)) == "local answer"
 
 
@@ -27,3 +26,4 @@ def test_there_is_no_keyed_speech_client_anymore():
     from voice import stt
 
     assert not hasattr(stt, "GroqSpeechToText")
+    assert not hasattr(stt, "network_stt")

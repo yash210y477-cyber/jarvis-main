@@ -292,12 +292,6 @@ def shared():
     return _SHARED
 
 
-def network_stt() -> bool:
-    """Calls always use the local Whisper model; no server key is used."""
-
-    return False
-
-
 def calls():
     """Speech engine for calls: always the local model."""
 
