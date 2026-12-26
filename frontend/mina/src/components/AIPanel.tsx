@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, KeyRound, Laptop, Cloud, Trash2, RefreshCw, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import { useJarvis } from '../state';
+import { canDownloadModel, downloadButtonHint } from '../lib/localDownload';
 import {
   AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, pullLocalModel, removeKey, saveKey, testKey,
   type AIModel, type ProviderId,
@@ -88,6 +89,7 @@ function LocalControls() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState<{ message: string; hint: string } | null>(null);
   const [guide, setGuide] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [pullName, setPullName] = useState(LOCAL_MODEL_HINT);
   const [pulling, setPulling] = useState(false);
   const [pullMsg, setPullMsg] = useState('');
@@ -101,6 +103,7 @@ function LocalControls() {
         setPullMsg(p.percent !== undefined ? `Downloading ${wanted}: ${p.percent}%` : `Downloading ${wanted}: ${p.status}`);
       });
       const found = await localModels();
+      setConnected(true);
       setModels(found);
       chooseLocalModel(wanted);
       setMsg(`Connected. ${found.length} model(s) on this computer: ${found.join(', ')}`);
@@ -116,6 +119,8 @@ function LocalControls() {
     setBusy(true); setMsg('Checking Ollama...'); setErr(null);
     try {
       const found = await localModels();
+      // Ollama answered: even with zero models installed, downloading is allowed.
+      setConnected(true);
       setModels(found);
       if (!found.length) setMsg(`Ollama is running, but no model is installed. Use "Download model" below (for example ${LOCAL_MODEL_HINT}), or run: ollama pull ${LOCAL_MODEL_HINT}`);
       else if (localModel && !found.includes(localModel)) {
@@ -126,6 +131,7 @@ function LocalControls() {
       }
     } catch (e: any) {
       const error = e instanceof AIError ? e : new AIError(String(e?.message || e || 'Ollama check failed.'));
+      setConnected(false);
       setErr({ message: error.message, hint: error.hint });
       setMsg('');
     } finally { setBusy(false); }
@@ -165,7 +171,7 @@ function LocalControls() {
             disabled={pulling}
           />
         </label>
-        <button type="button" onClick={download} disabled={pulling || !pullName.trim() || !models.length} className={ghost} title={models.length ? '' : 'Press "Check connection" first'}>
+        <button type="button" onClick={download} disabled={!canDownloadModel({ connected, pulling, name: pullName })} className={ghost} title={downloadButtonHint(connected)}>
           {pulling ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />} {pulling ? 'Downloading...' : 'Download model'}
         </button>
       </div>
