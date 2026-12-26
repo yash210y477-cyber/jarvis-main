@@ -13,7 +13,8 @@ export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export const OLLAMA = 'http://localhost:11434';
 export const OLLAMA_KEEP_ALIVE = '5m';
 // One model in memory, a small context and a few threads keep the PC cool.
-export const OLLAMA_OPTIONS = { num_ctx: 4096, num_thread: 4 };
+// num_predict caps a long or runaway reply, so one answer cannot hang the PC.
+export const OLLAMA_OPTIONS = { num_ctx: 4096, num_thread: 4, num_predict: 512 };
 
 export const LOCAL_MODEL_HINT = 'llama3.2:3b';
 

@@ -192,9 +192,60 @@ def register(data: dict, request: Request):
         pass
 
     token = users.create_session(username, scope)
-    response = JSONResponse({"success": True, "username": username})
+    response = JSONResponse({
+        "success": True,
+        "username": username,
+        "recovery": result.get("recovery", ""),
+    })
     set_session_cookie(response, request, token)
     return response
+
+
+@router.post("/auth/reset")
+def reset_password_route(data: dict, request: Request):
+    """Forgot password: reset with the recovery code shown at signup.
+
+    The owner password (JARVIS_PASSWORD) also works, for a member who lost
+    the code. Every old session is signed out and a new code is issued.
+    """
+
+    ip = _client_ip(request)
+
+    if _too_many_failures(ip):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "success": False,
+                "error": "Too many failed attempts. Wait a few minutes and try again.",
+            },
+        )
+
+    username = users.clean_username(data.get("username"))
+    recovery = str(data.get("recovery") or "")
+    new_password = str(data.get("new_password") or "")
+
+    server_password = settings.PASSWORD
+    owner_ok = bool(
+        server_password
+        and recovery.strip()
+        and hmac.compare_digest(recovery.strip(), server_password)
+    )
+
+    result = users.reset_password(username, recovery, new_password, owner_ok=owner_ok)
+
+    if not result.get("success"):
+        _record_failure(ip)
+        error = str(result.get("error") or "Could not reset the password.")
+        status = 400 if error.startswith(("Enter your", "New password")) else 401
+        return JSONResponse(status_code=status, content={"success": False, "error": error})
+
+    _clear_failures(ip)
+
+    return {
+        "success": True,
+        "username": result["username"],
+        "recovery": result["recovery"],
+    }
 
 
 @router.post("/auth/password")

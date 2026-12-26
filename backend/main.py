@@ -25,7 +25,7 @@ from api.auth import (
 from api.files import router as files_router
 from api.preferences import router as preferences_router
 from api.voice import router as voice_router
-from config.caller import set_caller, set_user_scope
+from config.caller import set_caller, set_user_scope, user_scope
 from config.security import check_request, is_same_origin
 from config.settings import settings
 from remote.device_bridge import BRIDGE, call_on_device
@@ -449,6 +449,23 @@ def stats():
         return system_stats()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/images/draw")
+def draw_image(data: dict):
+    """Draw one keyless picture for the browser chat. No AI key is used."""
+
+    from tools import image_gen
+
+    result = image_gen.generate_image(str(data.get("prompt") or ""))
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=502,
+            detail=result.get("error") or "Drawing failed.",
+        )
+
+    return result
 
 
 @app.get("/images/{name}")
@@ -1045,10 +1062,14 @@ def _voice_engine():
 def get_reminders():
     from reminders.scheduler import SCHEDULER
 
+    reminders = SCHEDULER.list(user_scope())
+    status = SCHEDULER.status()
+    status["count"] = len(reminders)
+
     return {
         "success": True,
-        "reminders": SCHEDULER.list(),
-        "status": SCHEDULER.status(),
+        "reminders": reminders,
+        "status": status,
     }
 
 
@@ -1057,7 +1078,12 @@ def create_reminder(data: dict):
     from reminders.scheduler import SCHEDULER
 
     text = (data.get("text") or "").strip() or "reminder"
-    result = SCHEDULER.add(text, data.get("when") or "", data.get("seconds"))
+    result = SCHEDULER.add(
+        text,
+        data.get("when") or "",
+        data.get("seconds"),
+        owner=user_scope(),
+    )
 
     if not result.get("success"):
         raise HTTPException(status_code=400, detail=result.get("error"))
@@ -1069,7 +1095,7 @@ def create_reminder(data: dict):
 def delete_reminder(reminder_id: str):
     from reminders.scheduler import SCHEDULER
 
-    result = SCHEDULER.cancel(reminder_id)
+    result = SCHEDULER.cancel(reminder_id, owner=user_scope())
 
     if not result.get("success"):
         raise HTTPException(status_code=404, detail=result.get("error"))
@@ -1081,7 +1107,7 @@ def delete_reminder(reminder_id: str):
 def clear_reminders():
     from reminders.scheduler import SCHEDULER
 
-    return SCHEDULER.clear()
+    return SCHEDULER.clear(owner=user_scope())
 
 
 @app.get("/briefing")
@@ -1090,7 +1116,7 @@ def briefing():
 
     return {
         "success": True,
-        "briefing": SCHEDULER.briefing(),
+        "briefing": SCHEDULER.briefing(user_scope()),
     }
 
 

@@ -81,6 +81,26 @@ export function setServerVoice(on: boolean) { serverVoice = on; }
 // ---- generated pictures: shown in the chat, saved only when asked ----
 export const imageSrc = (url: string) => (/^https?:/i.test(url) ? url : `${API}${url}`);
 
+/** Draw one keyless picture through the server. No AI key is used or sent. */
+export async function drawPicture(prompt: string, signal?: AbortSignal): Promise<{ url?: string; error?: string }> {
+  try {
+    const r = await fetch(`${API}/images/draw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...auth() },
+      body: JSON.stringify({ prompt }),
+      signal,
+    });
+    const d = await r.json().catch(() => ({}));
+    const url = Array.isArray(d.images) ? d.images[0] : '';
+    const detail = typeof d.detail === 'string' ? d.detail : typeof d.error === 'string' ? d.error : '';
+    if (!r.ok || !d.success || !url) return { error: detail || 'Could not draw the picture.' };
+    return { url };
+  } catch (error: any) {
+    if (error?.name === 'AbortError') throw error;
+    return { error: 'Cannot reach the server to draw. Check your connection.' };
+  }
+}
+
 // The Download button must not leave a second copy. It used to copy the file
 // into Downloads/Jarvis through the API, so the same click made one file in the
 // browser's Downloads and another one in Downloads/Jarvis. The button now hands
@@ -215,10 +235,15 @@ export function stopSpeaking() {
 
 // The server speaks a line in the voice picked in Settings; the page plays
 // that MP3, so a public site needs no device agent for the chosen voice.
+// If the server cannot make audio (for example a local PC with no voice
+// engine), skip it for two minutes and use the browser voice. After that,
+// try the server voice again so one short failure does not last all day.
+let voiceAudioOffUntil = 0;
 async function playVoiceAudio(text: string, voice: string, t = token, set?: (on: boolean) => void): Promise<boolean> {
+  if (Date.now() < voiceAudioOffUntil) return false;
   try {
     const r = await fetch(`${API}/voice/audio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify({ text, voice }) });
-    if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) return false;
+    if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) { voiceAudioOffUntil = Date.now() + 120000; return false; }
     const url = URL.createObjectURL(await r.blob());
     if (t !== token) { URL.revokeObjectURL(url); return true; }
     const audio = new Audio(url);

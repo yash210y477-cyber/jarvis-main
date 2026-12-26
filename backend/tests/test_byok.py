@@ -103,6 +103,76 @@ def test_member_can_change_own_password(monkeypatch):
     assert owner_change.status_code == 400
 
 
+def test_member_can_reset_password_with_recovery_code(monkeypatch):
+
+    from api import auth as auth_api
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+    monkeypatch.setattr(auth_api, "_attempts", {})
+
+    member = fresh_client()
+    username = name("reset")
+
+    made = member.post("/auth/register", json={"username": username, "password": "secret123"})
+    assert made.status_code == 200
+
+    code = made.json()["recovery"]
+    assert len(code) == 9 and "-" in code
+
+    bad = fresh_client().post("/auth/reset", json={
+        "username": username, "recovery": "AAAA-BBBB", "new_password": "newsecret1",
+    })
+    assert bad.status_code == 401
+
+    short = fresh_client().post("/auth/reset", json={
+        "username": username, "recovery": code, "new_password": "123",
+    })
+    assert short.status_code == 400
+
+    ok = fresh_client().post("/auth/reset", json={
+        "username": username, "recovery": code.lower(), "new_password": "newsecret1",
+    })
+    assert ok.status_code == 200
+    new_code = ok.json()["recovery"]
+    assert new_code != code
+
+    # Every old session is signed out; old password and old code stop working.
+    assert member.get("/memory").status_code == 401
+
+    again = fresh_client()
+    assert again.post("/auth/login", json={"username": username, "password": "secret123"}).status_code == 401
+    assert again.post("/auth/login", json={"username": username, "password": "newsecret1"}).status_code == 200
+
+    reuse = fresh_client().post("/auth/reset", json={
+        "username": username, "recovery": code, "new_password": "another1",
+    })
+    assert reuse.status_code == 401
+
+
+def test_member_reminders_stay_private(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    alice = fresh_client()
+    bob = fresh_client()
+
+    alice.post("/auth/register", json={"username": name("rema"), "password": "secret123"})
+    bob.post("/auth/register", json={"username": name("remb"), "password": "secret123"})
+
+    try:
+        made = alice.post("/reminders", json={"text": "alice private task", "seconds": 3600})
+        assert made.status_code == 200
+
+        alice_list = alice.get("/reminders").json()["reminders"]
+        bob_list = bob.get("/reminders").json()["reminders"]
+
+        assert any(item["text"] == "alice private task" for item in alice_list)
+        assert all(item["text"] != "alice private task" for item in bob_list)
+    finally:
+        alice.delete("/reminders")
+        bob.delete("/reminders")
+
+
 def test_ws_voice_stays_with_the_main_account(monkeypatch):
 
     monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")

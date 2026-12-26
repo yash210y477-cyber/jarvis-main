@@ -65,8 +65,9 @@ function LocalSetup({ onClose }: { onClose: () => void }) {
       <div className="text-[11px] leading-relaxed opacity-75 font-light">
         <b>Slow PC? These settings keep it light.</b> JARVIS already asks Ollama for one reply at a time, a small
         context (num_ctx 4096), 4 threads (num_thread 4) and keeps the model loaded for 5 minutes (keep_alive 5m).
-        For a small GPU or CPU-only PC, run Ollama with <code className="font-mono">OLLAMA_NUM_PARALLEL=1</code>.
-        Use the smallest model you like, for example <code className="font-mono">ollama pull llama3.2:3b</code>.
+        For a small GPU or CPU-only PC, set <code className="font-mono">OLLAMA_MAX_LOADED_MODELS=1</code> (one model in memory at a time)
+        and <code className="font-mono">OLLAMA_NUM_PARALLEL=1</code> (one reply at a time) with the same steps as OLLAMA_ORIGINS above,
+        then restart Ollama. Use the smallest model you like, for example <code className="font-mono">ollama pull llama3.2:3b</code>.
       </div>
       <div className="text-[11px] leading-relaxed opacity-75 font-light">
         <b>Browser local network permission:</b> if the browser asks to allow access to devices on your local

@@ -33,6 +33,10 @@ SCHEMA = (
     "username TEXT NOT NULL, "
     "scope TEXT NOT NULL DEFAULT '', "
     "expires_at REAL NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS recovery ("
+    "username TEXT PRIMARY KEY COLLATE NOCASE, "
+    "salt TEXT NOT NULL, "
+    "code_hash TEXT NOT NULL)",
 )
 
 MYSQL_SCHEMA = (
@@ -46,6 +50,10 @@ MYSQL_SCHEMA = (
     "username VARCHAR(64) NOT NULL, "
     "scope VARCHAR(128) NOT NULL DEFAULT '', "
     "expires_at DOUBLE NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    "CREATE TABLE IF NOT EXISTS recovery ("
+    "username VARCHAR(64) PRIMARY KEY, "
+    "salt VARCHAR(64) NOT NULL, "
+    "code_hash VARCHAR(128) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 )
 
 
@@ -111,6 +119,25 @@ def _hash(password: str, salt: str) -> str:
     ).hex()
 
 
+def new_recovery_code() -> str:
+    """One recovery code shown at signup, like ABCD-1234."""
+
+    raw = secrets.token_hex(4).upper()
+
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def _save_recovery(conn, username: str, code: str) -> None:
+    """Keep only a salted hash of the recovery code, never the code itself."""
+
+    salt = secrets.token_hex(16)
+    conn.execute("DELETE FROM recovery WHERE username = ?", (username,))
+    conn.execute(
+        "INSERT INTO recovery (username, salt, code_hash) VALUES (?, ?, ?)",
+        (username, salt, _hash(code, salt)),
+    )
+
+
 def scope_for(username: str) -> str:
     """A safe folder name that holds one member's private data."""
 
@@ -140,11 +167,14 @@ def create_user(username: str, password: str) -> dict:
     conn = _connection()
     error = None
 
+    code = new_recovery_code()
+
     try:
         conn.execute(
             "INSERT INTO users (username, salt, password_hash, created_at) VALUES (?, ?, ?, ?)",
             (username, salt, _hash(password, salt), time.time()),
         )
+        _save_recovery(conn, username, code)
         conn.commit()
     except Exception as exc:
         error = exc
@@ -156,7 +186,58 @@ def create_user(username: str, password: str) -> dict:
             return {"success": False, "error": "That username is already taken."}
         raise error
 
-    return {"success": True, "username": username}
+    return {"success": True, "username": username, "recovery": code}
+
+
+def reset_password(username: str, recovery: str, new_password: str, owner_ok: bool = False) -> dict:
+    """Set a new password with the recovery code (or the owner password).
+
+    A new recovery code is issued and every old session is signed out.
+    """
+
+    username = clean_username(username)
+    code = "".join(str(recovery or "").split()).upper()
+
+    if not username or not code:
+        return {"success": False, "error": "Enter your username and recovery code."}
+
+    if len(new_password or "") < 6:
+        return {"success": False, "error": "New password must be at least 6 characters."}
+
+    conn = _connection()
+
+    try:
+        if owner_ok:
+            row = conn.execute(
+                "SELECT username FROM users WHERE username = ?",
+                (username,),
+            ).fetchone()
+
+            if not row:
+                return {"success": False, "error": "No member account with that username."}
+        else:
+            row = conn.execute(
+                "SELECT salt, code_hash FROM recovery WHERE username = ?",
+                (username,),
+            ).fetchone()
+
+            if not row or not hmac.compare_digest(_hash(code, row["salt"]), row["code_hash"]):
+                return {"success": False, "error": "Wrong username or recovery code."}
+
+        salt = secrets.token_hex(16)
+        conn.execute(
+            "UPDATE users SET salt = ?, password_hash = ? WHERE username = ?",
+            (salt, _hash(new_password, salt), username),
+        )
+
+        new_code = new_recovery_code()
+        _save_recovery(conn, username, new_code)
+        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+        conn.commit()
+
+        return {"success": True, "username": username, "recovery": new_code}
+    finally:
+        conn.close()
 
 
 def set_password(username: str, password: str) -> bool:

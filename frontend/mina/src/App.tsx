@@ -16,6 +16,16 @@ function ServerBanner() {
   );
 }
 
+function NotFound() {
+  return (
+    <main style={{ background: '#0C0C0C', color: '#D7E2EA', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', padding: '24px', textAlign: 'center', fontFamily: "'Kanit', sans-serif" }}>
+      <div style={{ fontSize: 'clamp(4rem, 18vw, 10rem)', fontWeight: 900, lineHeight: 1 }}>404</div>
+      <p style={{ opacity: 0.8 }}>This page does not exist.</p>
+      <a href="/" style={{ color: '#D9963A', textDecoration: 'underline' }}>Go to JARVIS</a>
+    </main>
+  );
+}
+
 export default function App() {
   // A refresh or Back on a #section link lands on that section again.
   useEffect(() => {
@@ -29,6 +39,9 @@ export default function App() {
     window.addEventListener('hashchange', jump);
     return () => { window.clearTimeout(timer); window.removeEventListener('hashchange', jump); };
   }, []);
+
+  // Any path other than the app itself shows a clear 404 page.
+  if (window.location.pathname !== '/' && window.location.pathname !== '/index.html') return <NotFound />;
 
   return (
     <JarvisProvider>

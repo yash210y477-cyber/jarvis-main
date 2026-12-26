@@ -312,7 +312,7 @@ class ReminderScheduler:
     # ADD / LIST / CANCEL
     # -----------------------------
 
-    def add(self, text, when="", seconds=None):
+    def add(self, text, when="", seconds=None, owner=""):
 
         # `0` is a real delay (fire now); only a missing value means "use when".
         if seconds is not None:
@@ -334,7 +334,8 @@ class ReminderScheduler:
             "id": uuid.uuid4().hex[:8],
             "text": (text or "reminder").strip(),
             "due": due.isoformat(timespec="seconds"),
-            "created": datetime.datetime.now().isoformat(timespec="seconds"),
+"created": datetime.datetime.now().isoformat(timespec="seconds"),
+            "owner": (owner or "").strip(),
         }
 
         with self.lock:
@@ -382,11 +383,15 @@ class ReminderScheduler:
 
             pass
 
-    def list(self):
+    def list(self, owner=None):
 
         items = []
 
         for item in sorted(self.reminders, key=lambda entry: entry["due"]):
+
+            if owner is not None and item.get("owner", "") != owner:
+                continue
+
 
             try:
 
@@ -405,23 +410,31 @@ class ReminderScheduler:
 
         return items
 
-    def cancel(self, reminder_id=""):
+    def cancel(self, reminder_id="", owner=None):
 
         with self.lock:
 
+            matches = [
+                item
+                for item in self.reminders
+                if owner is None or item.get("owner", "") == owner
+            ]
+
             if not reminder_id:
 
-                if not self.reminders:
+                if not matches:
 
                     return {"success": False, "error": "No reminders to cancel."}
 
-                removed = self.reminders.pop()
+                removed = matches[-1]
+
+                self.reminders.remove(removed)
 
             else:
 
                 removed = None
 
-                for item in list(self.reminders):
+                for item in matches:
 
                     if item["id"] == reminder_id:
 
@@ -453,11 +466,14 @@ class ReminderScheduler:
             "message": f"Cancelled the reminder: {removed['text']}.",
         }
 
-    def clear(self):
+    def clear(self, owner=None):
 
         with self.lock:
 
-            self.reminders = []
+            if owner is None:
+                self.reminders = []
+            else:
+                self.reminders = [item for item in self.reminders if item.get("owner", "") != owner]
 
             self.save()
 
@@ -518,7 +534,7 @@ class ReminderScheduler:
 
         from reminders.briefing import build_briefing
 
-        text = build_briefing(self.memory, self.list())
+        text = build_briefing(self.memory, self.list(""))
 
         self.last_briefing = text
 
@@ -526,11 +542,11 @@ class ReminderScheduler:
 
         return text
 
-    def briefing(self):
+    def briefing(self, owner=None):
 
         from reminders.briefing import build_briefing
 
-        return build_briefing(self.memory, self.list())
+        return build_briefing(self.memory, self.list(owner))
 
     # -----------------------------
     # THREAD FALLBACK

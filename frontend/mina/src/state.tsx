@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  askJarvis, appendChat, getMe, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
+  askJarvis, appendChat, drawPicture, getMe, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
 } from './lib/jarvis';
 import {
   AIError, loadKey, providerInfo, streamLocal, streamOnline, type ChatTurn, type ProviderId, type Source,
@@ -37,8 +37,21 @@ const SYSTEM = [
   'You are JARVIS, a helpful personal AI assistant.',
   'Answer accurately. If you do not know something, say so.',
   'Reply in the same language the user writes in: English, Hindi or Hinglish.',
+  'Remember facts the user shares in this chat, like their name or what they asked earlier, and use them in later replies.',
+  'If you are not sure about a fact, say so instead of guessing.',
   'Keep answers clear and concise. Use Markdown.',
 ].join(' ');
+
+// "Draw a picture of a cat" and similar phrases make a real picture through
+// the server's keyless drawing service, without any AI model or key.
+const PICTURE_WORD = /\b(picture|image|photo|drawing|sketch|illustration|artwork|painting)\b/i;
+const PICTURE_START = /^(?:please\s+|hey\s+jarvis\s+|jarvis\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:draw|paint|sketch|illustrate|make|create|generate|show)\b/i;
+const PICTURE_STRIP = /^(?:please\s+|hey\s+jarvis\s+|jarvis\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:draw|paint|sketch|illustrate|make|create|generate|show)\s+(?:me\s+)?(?:(?:a|an|the|some)\s+)?(?:picture|image|photo|drawing|sketch|illustration|artwork|painting)?\s*(?:of\s+|showing\s+)?/i;
+function picturePrompt(text: string): string {
+  if (!PICTURE_START.test(text) || !PICTURE_WORD.test(text)) return '';
+  const cleaned = text.replace(PICTURE_STRIP, '').replace(/[?.!]+$/, '').trim();
+  return cleaned || '';
+}
 
 const readStore = (key: string, fallback: string) => {
   try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
@@ -228,6 +241,52 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   const send = async (text: string) => {
     const t = text.trim();
     if (!t || sending.current) return;
+
+    const drawWhat = picturePrompt(t);
+    if (drawWhat) {
+      sending.current = true;
+      busy.current = true;
+      setStreaming(true);
+      setStatus('thinking');
+      setMessages((m) => [
+        ...m,
+        { role: 'user', text: t },
+        { role: 'jarvis', text: 'Drawing...', streaming: true, model: 'picture' },
+      ]);
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      const drawStarted = performance.now();
+      try {
+        const made = await drawPicture(drawWhat, ctrl.signal);
+        if (made.url) {
+          const reply = `Here is your picture of ${drawWhat}.\n\n![image](${made.url})`;
+          setLast({
+            text: reply,
+            streaming: false,
+            seconds: Number(((performance.now() - drawStarted) / 1000).toFixed(1)),
+          });
+          const drawTurns: ChatTurn[] = [
+            { role: 'user', content: t },
+            { role: 'assistant', content: `[picture of ${drawWhat}]` },
+          ];
+          turns.current = [...turns.current, ...drawTurns].slice(-16);
+          void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: reply }]);
+          speak(`Here is your picture of ${drawWhat}.`);
+        } else {
+          setLast({ text: `Could not draw the picture. ${made.error || ''}`.trim(), streaming: false, error: true });
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') setLast({ text: '(stopped)', streaming: false });
+        else setLast({ text: 'Could not draw the picture. Try again.', streaming: false, error: true });
+      } finally {
+        abortRef.current = null;
+        sending.current = false;
+        busy.current = false;
+        setStreaming(false);
+        setStatus('idle');
+      }
+      return;
+    }
 
     if (!source) {
       jarvisSays('First choose where your AI runs: "Local (Ollama)" or "Online (my API key)".');

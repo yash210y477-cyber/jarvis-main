@@ -25,6 +25,8 @@
   #submit { width: 100%; min-height: 48px; margin-top: 8px; border-radius: 999px; border: 0; color: #fff; font-family: inherit; font-size: .9rem; font-weight: 500; text-transform: uppercase; letter-spacing: .14em; cursor: pointer; background: linear-gradient(123deg, #1B120A 7%, #6B3F1D 37%, #A8651F 72%, #D9963A 100%); }
   #submit:disabled { opacity: .6; cursor: not-allowed; }
   .hint { margin-top: 14px; font-size: .8rem; font-weight: 300; opacity: .8; }
+  #continue { display: block; margin-top: 12px; color: #D9963A; font-size: .85rem; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -35,14 +37,18 @@
     <div class="tabs" role="tablist" aria-label="Account">
       <button id="tab-login" type="button" role="tab" aria-selected="true" aria-controls="form">Log in</button>
       <button id="tab-register" type="button" role="tab" aria-selected="false" aria-controls="form">Create account</button>
+      <button id="tab-reset" type="button" role="tab" aria-selected="false" aria-controls="form">Forgot password</button>
     </div>
     <form id="form" novalidate>
       <label for="username">Username</label>
       <input id="username" name="username" autocomplete="username" placeholder="Your name" required minlength="2" maxlength="30" />
-      <label for="password">Password</label>
+      <label for="recovery" id="label-recovery" hidden>Recovery code</label>
+      <input id="recovery" name="recovery" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX" hidden />
+      <label for="password" id="label-password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" required minlength="6" />
       <p id="error" role="alert" aria-live="polite"></p>
       <button id="submit" type="submit">Log in</button>
+      <a id="continue" href="/" hidden>Continue to JARVIS →</a>
     </form>
     <p class="hint" id="hint">Use the JARVIS password to enter the main account, or create a new account with your own password.</p>
   </section>
