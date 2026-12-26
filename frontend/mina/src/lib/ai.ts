@@ -136,6 +136,65 @@ export async function localModels(signal?: AbortSignal): Promise<string[]> {
     .filter(Boolean);
 }
 
+export type PullProgress = { status: string; percent?: number };
+
+// Download a model into Ollama from the browser. No command line is needed.
+export async function pullLocalModel(
+  model: string,
+  onProgress: (progress: PullProgress) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const name = (model || '').trim();
+  if (!/^[A-Za-z0-9._:/-]+$/.test(name)) {
+    throw new AIError('Enter a valid model name, like llama3.2:3b.', 'Use letters, numbers, dot, colon, dash or slash only.');
+  }
+  let r: Response;
+  try {
+    r = await fetch(`${OLLAMA}/api/pull`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: name, stream: true }),
+      signal,
+    });
+  } catch (e) {
+    if ((e as any)?.name === 'AbortError') throw e;
+    throw localUnreachable();
+  }
+  if (r.status === 403) {
+    throw new AIError(
+      'Ollama refused this website (OLLAMA_ORIGINS).',
+      'Run the OLLAMA_ORIGINS command for your system from the setup guide, restart Ollama, then try again.',
+    );
+  }
+  if (!r.ok) {
+    const detail = (await r.text().catch(() => '')).slice(0, 180);
+    throw new AIError(
+      `Ollama could not download the model (error ${r.status}). ${detail}`.trim(),
+      'Check the model name and your internet connection.',
+    );
+  }
+  let done = false;
+  let failed: AIError | null = null;
+  await readLines(r, (line) => {
+    let obj: any;
+    try { obj = JSON.parse(line); } catch { return; }
+    if (obj?.error) {
+      failed = new AIError(`Ollama error: ${obj.error}`, 'Check the model name and try again.');
+      return;
+    }
+    const status = String(obj?.status || '');
+    const total = Number(obj?.total || 0);
+    const completed = Number(obj?.completed || 0);
+    const percent = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : undefined;
+    if (status) onProgress({ status, percent });
+    if (status === 'success') done = true;
+  });
+  if (failed) throw failed;
+  if (!done) {
+    throw new AIError('The model download stopped before it finished.', 'Try the download again.');
+  }
+}
+
 export async function streamLocal(opts: {
   model: string;
   messages: ChatTurn[];
@@ -174,7 +233,7 @@ export async function streamLocal(opts: {
   if (r.status === 404) {
     throw new AIError(
       `Model "${opts.model}" is not installed in Ollama.`,
-      `Open a terminal and run: ollama pull ${opts.model}   (or pick a model that is already installed)`,
+      `Use "Download model" in Models → Local (Ollama), or run: ollama pull ${opts.model}`,
     );
   }
   if (!r.ok) {

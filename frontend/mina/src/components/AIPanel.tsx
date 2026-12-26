@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink, KeyRound, Laptop, Cloud, Trash2, RefreshCw, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, KeyRound, Laptop, Cloud, Trash2, RefreshCw, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import { useJarvis } from '../state';
 import {
-  AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, removeKey, saveKey, testKey,
+  AIError, LOCAL_MODEL_HINT, PROVIDERS, listModels, loadKey, localModels, providerInfo, pullLocalModel, removeKey, saveKey, testKey,
   type AIModel, type ProviderId,
 } from '../lib/ai';
 
@@ -50,10 +50,13 @@ function LocalSetup({ onClose }: { onClose: () => void }) {
         Ollama runs only on your computer (localhost). This website never sends your local model to the server.
         Do these steps once, then press "Check connection".
       </p>
+      <div className="text-[11px] uppercase tracking-widest opacity-70 pt-1">Windows one-click setup: installs Ollama, allows this site, restarts Ollama and downloads the model</div>
+      <CopyRow label="Windows (PowerShell) — one command" value={`irm ${origin}/setup-ollama.ps1 | iex`} />
+      <div className="text-[11px] leading-relaxed opacity-75 font-light">Or do the steps yourself (macOS, Linux, or manual Windows):</div>
       <CopyRow label="1. Windows (PowerShell)" value="irm https://ollama.com/install.ps1 | iex" />
       <CopyRow label="2. macOS / Linux" value="curl -fsSL https://ollama.com/install.sh | sh" />
       <CopyRow label="3. Check that Ollama is installed" value="ollama -v" />
-      <CopyRow label="4. Download the model" value={`ollama pull ${LOCAL_MODEL_HINT}`} />
+      <CopyRow label="4. Download the model (or use Download model below after Ollama is running)" value={`ollama pull ${LOCAL_MODEL_HINT}`} />
       <div className="text-[11px] uppercase tracking-widest opacity-70 pt-1">5. Allow this website, then restart Ollama</div>
       <CopyRow label="Windows (PowerShell)" value={`setx OLLAMA_ORIGINS "${origin}"`} />
       <CopyRow label="macOS" value={`launchctl setenv OLLAMA_ORIGINS "${origin}"`} />
@@ -85,13 +88,36 @@ function LocalControls() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState<{ message: string; hint: string } | null>(null);
   const [guide, setGuide] = useState(false);
+  const [pullName, setPullName] = useState(LOCAL_MODEL_HINT);
+  const [pulling, setPulling] = useState(false);
+  const [pullMsg, setPullMsg] = useState('');
+
+  const download = async () => {
+    const wanted = pullName.trim();
+    if (!wanted || pulling) return;
+    setPulling(true); setPullMsg(`Starting download of ${wanted}...`); setErr(null);
+    try {
+      await pullLocalModel(wanted, (p) => {
+        setPullMsg(p.percent !== undefined ? `Downloading ${wanted}: ${p.percent}%` : `Downloading ${wanted}: ${p.status}`);
+      });
+      const found = await localModels();
+      setModels(found);
+      chooseLocalModel(wanted);
+      setMsg(`Connected. ${found.length} model(s) on this computer: ${found.join(', ')}`);
+      setPullMsg(`${wanted} is ready and selected as your local model.`);
+    } catch (e: any) {
+      const error = e instanceof AIError ? e : new AIError(String(e?.message || e || 'Download failed.'));
+      setErr({ message: error.message, hint: error.hint });
+      setPullMsg('');
+    } finally { setPulling(false); }
+  };
 
   const check = async () => {
     setBusy(true); setMsg('Checking Ollama...'); setErr(null);
     try {
       const found = await localModels();
       setModels(found);
-      if (!found.length) setMsg('Ollama is running, but no model is installed. Run: ollama pull ' + LOCAL_MODEL_HINT);
+      if (!found.length) setMsg(`Ollama is running, but no model is installed. Use "Download model" below (for example ${LOCAL_MODEL_HINT}), or run: ollama pull ${LOCAL_MODEL_HINT}`);
       else if (localModel && !found.includes(localModel)) {
         setMsg(`Connected. ${found.length} model(s): ${found.join(', ')}. Your saved model "${localModel}" is missing, pick one below or run ollama pull ${localModel}.`);
       } else {
@@ -126,6 +152,24 @@ function LocalControls() {
           {guide ? <ChevronUp size={13} /> : <ChevronDown size={13} />} Setup guide
         </button>
       </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-[10px] uppercase tracking-widest opacity-80 flex-1 min-w-[200px]">
+          Download a model (saved on this PC)
+          <input
+            aria-label="Model to download"
+            value={pullName}
+            onChange={(e) => setPullName(e.target.value)}
+            placeholder={LOCAL_MODEL_HINT}
+            spellCheck={false}
+            className={selectCls}
+            disabled={pulling}
+          />
+        </label>
+        <button type="button" onClick={download} disabled={pulling || !pullName.trim() || !models.length} className={ghost} title={models.length ? '' : 'Press "Check connection" first'}>
+          {pulling ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />} {pulling ? 'Downloading...' : 'Download model'}
+        </button>
+      </div>
+      {pullMsg && <p role="status" className="text-xs opacity-80 font-light">{pullMsg}</p>}
       {msg && <p className="text-xs opacity-80 font-light">{msg}</p>}
       {err && (
         <div role="alert" className="rounded-2xl border border-red-400/50 bg-red-500/10 p-3 text-xs leading-relaxed">

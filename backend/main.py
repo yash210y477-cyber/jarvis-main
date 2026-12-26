@@ -72,8 +72,8 @@ async def password_guard(request, call_next):
     if not password or path == "/health":
         return await call_next(request)
 
-    # The login page, its script and its API are the way in.
-    if path == "/login" or path.startswith("/auth/") or path.startswith("/static/"):
+    # The login page, its script, its API and the Windows setup script are public.
+    if path in ("/login", "/setup-ollama.ps1") or path.startswith("/auth/") or path.startswith("/static/"):
         return await call_next(request)
 
     identity = identity_from_request(request)
@@ -301,6 +301,22 @@ def device_status():
     """Whether the user's own PC is connected to run local actions."""
 
     return {"success": True, **BRIDGE.info()}
+
+
+@app.get("/setup-ollama.ps1", include_in_schema=False)
+def setup_ollama_script():
+    """Public Windows setup script, run from the one-line guide command."""
+
+    path = Path(__file__).resolve().parent / "static" / "setup-ollama.ps1"
+
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Setup script not found.")
+
+    return FileResponse(
+        path,
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/")

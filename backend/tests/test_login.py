@@ -36,6 +36,24 @@ def test_login_page_answers_without_a_session(monkeypatch):
     assert browser.get("/memory").status_code == 401
 
 
+def test_windows_setup_script_is_public_and_safe(monkeypatch):
+    """The one-click script works before login and only touches Ollama."""
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    browser = fresh_client()
+    script = browser.get("/setup-ollama.ps1")
+
+    assert script.status_code == 200
+    assert "text/plain" in script.headers["content-type"]
+    assert "OLLAMA_ORIGINS" in script.text
+    assert "https://jarvis-oc13.onrender.com" in script.text
+    assert "ollama pull" not in script.text or "pull $model" in script.text
+    # The script must not wipe settings, read private files or call the JARVIS API.
+    for bad in ("Remove-Item", "Get-Content", "/memory", "/chat", "password"):
+        assert bad.lower() not in script.text.lower()
+
+
 def test_register_login_logout_cycle(monkeypatch):
 
     monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
