@@ -3,6 +3,7 @@ import { usePolling } from '../lib/usePolling';
 import { Brain, Trash2, Check } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
+import AIPanel from './AIPanel';
 
 import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, type ChatLine, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
 
@@ -121,12 +122,15 @@ function Models() {
   return (
     <div id="models" className="mb-24 sm:mb-32">
       <Head>Models</Head>
-      <div className={box + ' flex flex-col gap-3 text-center'}>
-        <p className="font-light"><Check size={14} className="inline mr-2" />Current: <b>{model}</b></p>
-        <p className="font-light opacity-75 text-sm leading-relaxed">
-          Pick <b>Local (Ollama)</b> to run a model on your own computer, or <b>Online (my API key)</b> to use your own
-          Gemini, Groq or OpenRouter key. Change it in the Chat section. JARVIS never switches on its own.
-        </p>
+      <div className={box + ' flex flex-col gap-4'}>
+        <div className="flex flex-col gap-2 text-center">
+          <p className="font-light"><Check size={14} className="inline mr-2" />Current: <b>{model}</b></p>
+          <p className="font-light opacity-75 text-sm leading-relaxed">
+            Pick <b>Local (Ollama)</b> to run a model on your own computer, or <b>Online (my API key)</b> to use your own
+            Gemini, Groq or OpenRouter key. Change it here. JARVIS never switches on its own.
+          </p>
+        </div>
+        <AIPanel />
       </div>
     </div>
   );

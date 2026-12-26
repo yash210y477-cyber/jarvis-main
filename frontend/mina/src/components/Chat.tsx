@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Download, FileCode, Mic, Send, Square, User } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
-import AIPanel from './AIPanel';
 import { fileHref, imageSrc, saveFile, saveImage } from '../lib/jarvis';
 
 const GRAD = 'linear-gradient(123deg, #1B120A 7%, #6B3F1D 37%, #A8651F 72%, #D9963A 100%)';
@@ -122,8 +121,6 @@ export default function Chat() {
             </div>
             <div className="text-[10px] uppercase tracking-widest opacity-70 border border-[#D7E2EA]/30 rounded-full px-3 py-1 max-w-[45%] truncate" title={model}>{model}</div>
           </div>
-
-          <AIPanel />
 
           <div role="log" aria-live="polite" aria-label="Chat messages" className="h-[380px] overflow-y-auto p-5 flex flex-col gap-3">
             {messages.map((m, i) => (

@@ -278,7 +278,7 @@ function OnlineControls() {
 export default function AIPanel() {
   const { source, chooseSource } = useJarvis();
   return (
-    <div className="border-b border-[#D7E2EA]/20 p-4 sm:p-5 flex flex-col gap-4 text-[#D7E2EA]">
+    <div className="flex flex-col gap-4 text-[#D7E2EA]">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[10px] uppercase tracking-widest opacity-70">Where your AI runs</span>
         <div className="flex flex-wrap gap-2" role="group" aria-label="AI source">
