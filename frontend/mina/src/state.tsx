@@ -6,7 +6,7 @@ import {
   AIError, generateImageOnline, isRetiredModelError, loadKey, providerInfo, resolveAutoPick, streamLocal, streamOnline,
   type AutoCandidate, type ChatTurn, type ProviderId, type Source,
 } from './lib/ai';
-import { AUTO_MODEL, TASK_LABELS, detectOnlineTask } from './lib/onlineAuto';
+import { AUTO_MODEL, TASK_LABELS, detectOnlineTask, isProviderDownStatus, nextAutoCandidate } from './lib/onlineAuto';
 import { picturePrompt } from './lib/picturePrompt';
 import { memoryPrompt } from './lib/memoryPrompt';
 import { keepHistory, linesToMessages } from './lib/chatHistory';
@@ -307,7 +307,9 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
           const choice = await resolveAutoPick('image', ctrl.signal);
           if (choice.candidates.length) {
             let imageFailure = '';
-            for (const candidate of choice.candidates) {
+            let candidateIndex = 0;
+            for (let tries = 0; tries < 4 && candidateIndex < choice.candidates.length; tries += 1) {
+              const candidate = choice.candidates[candidateIndex];
               const providerName = providerInfo(candidate.provider).name;
               try {
                 const made = await generateImageOnline({ provider: candidate.provider, key: candidate.key, model: candidate.model, prompt: drawWhat, signal: ctrl.signal });
@@ -320,8 +322,9 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
                 if (err?.name === 'AbortError') throw err;
                 const reason = err instanceof AIError ? err.message : 'the request failed.';
                 imageFailure = `${providerName} image model could not be used: ${reason}`;
-                if (isRetiredModelError(err)) continue;
-                break;
+                const next = err instanceof AIError ? nextAutoCandidate(choice.candidates, candidateIndex, err.status) : -1;
+                if (next < 0) break;
+                candidateIndex = next;
               }
             }
             if (!url) note = ` (${imageFailure} Built-in drawing was used instead.)`;
@@ -480,7 +483,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       ? `${SYSTEM_RULES} ${memoryBlock} ${LANGUAGE_RULE[replyLanguage]}`
       : systemFor(replyLanguage);
 
-    for (;;) {
+    for (let tries = 0; tries < 4; tries += 1) {
       full = '';
       firstAt = 0;
       failure = null;
@@ -502,9 +505,11 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
       if (stopped || !failure) break;
 
-      // A retired model (404) must not fail the whole reply: try the next best pick.
-      if (autoMode && isRetiredModelError(failure) && autoCandidates[autoIndex + 1]) {
-        autoIndex += 1;
+      // A retired model (404) or a failed provider must not fail the whole reply:
+      // Auto tries the next best model or the next saved provider.
+      const nextIndex = autoMode ? nextAutoCandidate(autoCandidates, autoIndex, failure.status) : -1;
+      if (nextIndex >= 0) {
+        autoIndex = nextIndex;
         const next = autoCandidates[autoIndex];
         providerId = next.provider;
         key = next.key;
@@ -516,10 +521,10 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       break;
     }
 
-    if (autoMode && failure && isRetiredModelError(failure)) {
+    if (autoMode && failure && (isRetiredModelError(failure) || isProviderDownStatus(failure.status))) {
       failure = new AIError(
-        'Auto could not find a working model for this task. Every model it tried is retired or not available for your key.',
-        'Press "Test key" in Models → Online (my API key) to reload the model list, or pick a model manually.',
+        `Auto could not get a reply from your saved providers. Last problem: ${failure.message}`,
+        'Auto tried the next saved model or provider, but all failed. Check your key and quota, wait a minute, or pick a model manually.',
       );
     }
 

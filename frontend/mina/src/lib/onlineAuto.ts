@@ -16,6 +16,33 @@ export type AutoPick = { provider: ProviderId; model: string; task: OnlineTask; 
 
 /** HTTP 404 means the model is retired or not found, so Auto can try the next pick. */
 export const isRetiredStatus = (status?: number): boolean => status === 404;
+
+/**
+ * Provider problems where Auto should switch to the next saved provider:
+ * bad key (401/403), no credit (402), rate limit (429), server error (5xx) or network error (0).
+ */
+export const isProviderDownStatus = (status?: number): boolean =>
+  status === 0 || status === 401 || status === 402 || status === 403 || status === 429 || (typeof status === 'number' && status >= 500);
+
+/**
+ * Pick the next Auto candidate after a failure.
+ * A retired model (404) moves to the next model. A provider problem moves to the next provider.
+ * Returns -1 when there is no useful next pick.
+ */
+export function nextAutoCandidate(
+  candidates: Array<{ provider: ProviderId }>,
+  index: number,
+  status?: number,
+): number {
+  if (status === 404) return index + 1 < candidates.length ? index + 1 : -1;
+  if (isProviderDownStatus(status)) {
+    const provider = candidates[index]?.provider;
+    for (let i = index + 1; i < candidates.length; i += 1) {
+      if (candidates[i].provider !== provider) return i;
+    }
+  }
+  return -1;
+}
 export type ProviderCatalog = { provider: ProviderId; models: AIModel[] };
 
 // Models that never answer normal chat (speech, embeddings, guards, images...).
@@ -106,7 +133,8 @@ function why(task: OnlineTask, model: AIModel): string {
 
 /**
  * Rank every usable provider and model for the task, best first.
- * Auto tries the first pick, and moves to the next one if a model is retired (404).
+ * Auto tries the first pick, and moves to the next one if a model is retired (404)
+ * or its provider fails (bad key, no credit, rate limit, server or network error).
  */
 export function planOnlineAutoCandidates(task: OnlineTask, catalogs: ProviderCatalog[]): AutoPick[] {
   const ranked: Array<{ pick: AutoPick; score: number; order: number }> = [];

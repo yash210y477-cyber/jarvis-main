@@ -284,7 +284,7 @@ async function providerError(r: Response, provider: ProviderId, key = ''): Promi
     return fail(`${name} says this key has no credits or quota left.`, 'Check billing or quota on the provider site, or use another provider.');
   }
   if (r.status === 429) {
-    return fail(`${name} rate limit or quota reached.`, 'Wait a minute and try again, or check your plan limits. There is no automatic retry.');
+    return fail(`${name} rate limit or quota reached.`, 'Wait a minute and try again, or check your plan limits. In Auto mode, JARVIS tries your next saved provider.');
   }
   if (r.status === 404) {
     return fail(`That model is not available for your ${name} key.`, 'Pick another model from the list, or press "Test key" to reload the models.');
@@ -298,7 +298,8 @@ async function providerError(r: Response, provider: ProviderId, key = ''): Promi
 function networkError(provider: ProviderId): AIError {
   return new AIError(
     `Network error: could not reach ${providerInfo(provider).name}.`,
-    'Check your internet connection and whether a firewall or extension blocks the provider. Nothing was retried.',
+    'Check your internet connection and whether a firewall or extension blocks the provider.',
+    0,
   );
 }
 

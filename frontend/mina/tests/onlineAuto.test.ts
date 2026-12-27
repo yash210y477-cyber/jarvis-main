@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { detectOnlineTask, isRetiredStatus, planOnlineAuto, planOnlineAutoCandidates } from '../src/lib/onlineAuto.ts';
+import {
+  detectOnlineTask, isProviderDownStatus, isRetiredStatus, nextAutoCandidate, planOnlineAuto, planOnlineAutoCandidates,
+} from '../src/lib/onlineAuto.ts';
 
 const groq = [
   { id: 'allam-2-7b', label: 'allam-2-7b' },
@@ -80,6 +82,30 @@ test('only HTTP 404 is treated as a retired model', () => {
   assert.equal(isRetiredStatus(429), false);
   assert.equal(isRetiredStatus(402), false);
   assert.equal(isRetiredStatus(undefined), false);
+});
+
+test('provider down covers bad key, no credit, rate limit, server and network errors', () => {
+  for (const status of [0, 401, 402, 403, 429, 500, 503]) assert.equal(isProviderDownStatus(status), true);
+  for (const status of [404, 400, 422, undefined]) assert.equal(isProviderDownStatus(status), false);
+});
+
+test('auto switches from Groq to Gemini when the Groq model fails (rate limit, quota, bad key, server)', () => {
+  const ranked = planOnlineAutoCandidates('chat', allProviders);
+  const groqAt = ranked.findIndex((pick) => pick.provider === 'groq');
+  const geminiAt = ranked.findIndex((pick) => pick.provider === 'gemini');
+  assert.ok(groqAt > 0 && geminiAt > groqAt);
+  for (const status of [401, 402, 403, 429, 500, 0]) {
+    assert.equal(nextAutoCandidate(ranked, groqAt, status), geminiAt, `status ${status}`);
+  }
+});
+
+test('auto tries the next model on 404 and stops when no provider is left', () => {
+  const ranked = planOnlineAutoCandidates('chat', allProviders);
+  assert.equal(nextAutoCandidate(ranked, 0, 404), 1);
+  assert.equal(nextAutoCandidate(ranked, ranked.length - 1, 404), -1);
+  const lastGemini = ranked.map((pick) => pick.provider).lastIndexOf('gemini');
+  assert.equal(nextAutoCandidate(ranked, lastGemini, 429), -1);
+  assert.equal(nextAutoCandidate(ranked, 0, 400), -1);
 });
 
 test('auto fallback candidates keep every usable provider after a missing first model', () => {
