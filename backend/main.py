@@ -106,7 +106,8 @@ async def password_guard(request, call_next):
             },
         )
 
-    # PC actions belong to the main account only.
+    # Opening apps and PC stats work for every account. Other PC actions
+    # (screen, notifications, speaker, Telegram calls) stay with the main account.
     if scope and (
         path.startswith(MEMBER_BLOCKED_PREFIXES) or path in MEMBER_BLOCKED_PATHS
     ):
@@ -227,9 +228,8 @@ INTENTS = [
 ]
 
 # Endpoints that act on the connected PC: main account only.
+# Opening apps (/launch, /open-app/) and PC stats (/stats) work for all accounts.
 MEMBER_BLOCKED_PREFIXES = (
-    "/launch",
-    "/open-app/",
     "/notify",
     "/screen/",
     "/card/",

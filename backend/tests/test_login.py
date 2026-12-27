@@ -190,7 +190,16 @@ def test_member_cannot_run_pc_actions(monkeypatch):
 
     assert member.post("/auth/register", json={"username": username, "password": "secret123"}).status_code == 200
 
-    for path in ("/launch", "/notify", "/voice/say", "/chat"):
+    # Opening apps and PC stats work for every account.
+    monkeypatch.setattr(app_module.BRIDGE, "online", lambda: False)
+    monkeypatch.setattr(app_module, "open_application", lambda name: f"Opening {name}.")
+    launched = member.post("/launch", json={"app": "calculator"})
+    assert launched.status_code == 200 and launched.json()["success"] is True
+    opened = member.post("/open-app/calculator")
+    assert opened.status_code == 200 and opened.json()["success"] is True
+    assert member.get("/stats").status_code == 200
+
+    for path in ("/notify", "/voice/say", "/chat"):
         response = member.post(path, json={"app": "calculator", "message": "hi", "text": "hi"})
         assert response.status_code == 403
 

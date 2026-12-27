@@ -236,5 +236,7 @@ TLS is on by default. Set `TIDB_SSL=0` to turn it off (local MySQL only) or
 - Voice needs the optional dependencies and a working microphone; without them
   the API reports voice as unavailable instead of crashing.
 - The public deploy has a login page. Each account has private chats, memory and
-  settings; PC actions work only in the main account.
+  settings. Opening apps and PC stats work for every account, on the PC that runs
+  the device agent. Screen, notifications, speaker and Telegram calls stay with
+  the main account.
 - Desktop automation (app launching, window control, TTS) is Windows-only.
