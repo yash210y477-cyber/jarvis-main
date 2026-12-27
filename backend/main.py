@@ -448,6 +448,32 @@ def chat(data: dict):
     return brain.chat(message, model=data.get("model"))
 
 
+@app.post("/command")
+def command(data: dict):
+    """Apps, websites and searches from the web chat, for every account.
+
+    No AI model is used here: these are direct local commands. A message that
+    is not a command returns {"handled": false}, so the chat uses the AI model.
+    """
+
+    from tools import commands
+
+    message = (data.get("message") or "").strip()
+
+    if not message:
+        return {"handled": False}
+
+    try:
+        return commands.handle(message)
+    except Exception as error:
+        return {
+            "handled": True,
+            "success": False,
+            "error": True,
+            "reply": f"That command could not run: {error}",
+        }
+
+
 @app.get("/stats")
 def stats():
     """Dashboard stats for the Mina frontend: {cpu, memory, storage}."""
@@ -548,15 +574,26 @@ LAUNCH_COMMANDS = {
 
 def open_application(app_name: str) -> str:
     app_name = (app_name or "").lower().strip()
-    if app_name not in LAUNCH_COMMANDS:
-        raise HTTPException(status_code=404, detail=f"Unknown application: {app_name}")
 
-    try:
-        subprocess.Popen(LAUNCH_COMMANDS[app_name], shell=False)
-    except FileNotFoundError:
-        subprocess.Popen(LAUNCH_COMMANDS[app_name], shell=True)
+    if app_name in LAUNCH_COMMANDS:
+        try:
+            subprocess.Popen(LAUNCH_COMMANDS[app_name], shell=False)
+        except FileNotFoundError:
+            subprocess.Popen(LAUNCH_COMMANDS[app_name], shell=True)
+        return f"Opening {app_name}."
 
-    return f"Opening {app_name}."
+    # WhatsApp, Telegram, Spotify and other installed apps go through the
+    # normal launcher; unknown names that are websites open in the browser.
+    from tools import apps
+
+    result = apps.open_app(app_name)
+    if result.get("success"):
+        return result.get("message") or f"Opening {app_name}."
+
+    raise HTTPException(
+        status_code=404,
+        detail=result.get("message") or f"Unknown application: {app_name}",
+    )
 
 
 @app.post("/launch")

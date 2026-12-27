@@ -1379,7 +1379,7 @@ def render(name: str, result: dict, hinglish: bool = False) -> str:
 
     if name in (
         "media_control", "set_volume", "get_volume", "browser_control",
-        "open_site", "search_site",
+        "open_site", "search_site", "web_command",
     ):
 
         return data.get("message") or "Done."

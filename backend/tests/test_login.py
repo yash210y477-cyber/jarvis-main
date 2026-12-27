@@ -199,6 +199,18 @@ def test_member_cannot_run_pc_actions(monkeypatch):
     assert opened.status_code == 200 and opened.json()["success"] is True
     assert member.get("/stats").status_code == 200
 
+    # Members can run app and website commands from the chat.
+    from tools import commands as command_tools
+
+    monkeypatch.setattr(
+        command_tools,
+        "_run_tool",
+        lambda tool, arguments: {"success": True, "message": f"{tool} done."},
+    )
+    command = member.post("/command", json={"message": "open whatsapp"})
+    assert command.status_code == 200
+    assert command.json()["handled"] is True
+
     for path in ("/notify", "/voice/say", "/chat"):
         response = member.post(path, json={"app": "calculator", "message": "hi", "text": "hi"})
         assert response.status_code == 403

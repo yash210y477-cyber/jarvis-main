@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  appendChat, drawPicture, getMe, getMemory, logoutJarvis, plainText, pingServer, say, setServerVoice, stopSpeaking,
+  appendChat, drawPicture, getMe, getMemory, logoutJarvis, plainText, pingServer, runCommand, say, setServerVoice, stopSpeaking,
 } from './lib/jarvis';
 import {
   AIError, generateImageOnline, isRetiredModelError, loadKey, providerInfo, resolveAutoPick, streamLocal, streamOnline,
@@ -365,6 +365,24 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         abortRef.current = null;
         clearBusy();
       }
+      return;
+    }
+
+    // App, website and search commands run on the connected PC without an AI model.
+    sending.current = true;
+    const command = await runCommand(t);
+    sending.current = false;
+    if (command?.handled) {
+      const reply = command.reply || 'Done.';
+      stopSpeaking();
+      setMessages((m) => [
+        ...m,
+        { role: 'user', text: t },
+        { role: 'jarvis', text: reply, model: 'command', provider: 'Jarvis', error: !!command.error },
+      ]);
+      setLast({ streaming: false, provider: 'Jarvis', model: 'command', error: !!command.error });
+      void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: reply }]);
+      speak(reply);
       return;
     }
 

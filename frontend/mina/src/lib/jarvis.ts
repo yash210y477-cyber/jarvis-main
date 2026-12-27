@@ -211,6 +211,22 @@ export async function getStats(): Promise<Stats | null> {
   try { const r = await fetch(`${API}/stats`); return await r.json(); } catch { return null; }
 }
 
+// App, website and search commands run on the connected PC without using an AI model.
+// A normal question returns handled false, so the chat asks the AI model as usual.
+export type CommandResult = { handled: boolean; reply?: string; error?: boolean };
+export async function runCommand(message: string): Promise<CommandResult | null> {
+  try {
+    const r = await fetch(`${API}/command`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...auth() },
+      body: JSON.stringify({ message }),
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return { handled: !!d.handled, reply: String(d.reply || d.response || ''), error: !!d.error };
+  } catch { return null; }
+}
+
 // ---- speaking: drives Mina's mouth through the engine hook ----
 const faceSpeak = (on: boolean) => (window as any).__faceSpeak?.(on);
 let token = 0, timer = 0;

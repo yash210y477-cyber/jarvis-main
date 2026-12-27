@@ -725,6 +725,35 @@ def build_registry():
         examples=["search free fire in youtube"],
     )
 
+    from tools import web_commands
+
+    registry.register(
+        "web_command",
+        web_commands.run,
+        description=(
+            "Open a site, search it, and play the first result (YouTube, "
+            "Spotify) in one command. Also continues the last search with "
+            "action=play_first."
+        ),
+        schema=_schema(
+            {
+                "action": {
+                    "type": "string",
+                    "enum": ["search", "play_first"],
+                    "description": "search or play_first.",
+                },
+                "site": {"type": "string", "description": "Site name or domain."},
+                "query": {"type": "string", "description": "What to search."},
+                "play": {"type": "boolean", "description": "Play the first result."},
+            },
+        ),
+        category="web",
+        examples=[
+            "open youtube and search freefire live",
+            "open spotify search blue eye and play it",
+        ],
+    )
+
     # -----------------------------
     # Applications
     # -----------------------------

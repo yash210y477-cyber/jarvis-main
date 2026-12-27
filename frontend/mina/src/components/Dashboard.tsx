@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { usePolling } from '../lib/usePolling';
 import type { LucideIcon } from 'lucide-react';
-import { Globe, Code2, FolderOpen, Terminal, Calculator, Settings, Cpu, MemoryStick, HardDrive, Wifi, Mic } from 'lucide-react';
+import { Globe, Code2, FolderOpen, Terminal, Calculator, Settings, Cpu, MemoryStick, HardDrive, Wifi, Mic, MessageCircle, Send } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
 import { getStats, launchApp, type Stats } from '../lib/jarvis';
@@ -15,6 +15,7 @@ const Tile = ({ I }: { I: LucideIcon }) => (
 const apps: [string, string, LucideIcon, string][] = [
   ['Chrome', 'Browse Internet', Globe, 'chrome'], ['VS Code', 'Write Code', Code2, 'vscode'], ['Explorer', 'Manage Files', FolderOpen, 'explorer'],
   ['Terminal', 'Run Commands', Terminal, 'terminal'], ['Calculator', 'Quick Math', Calculator, 'calculator'], ['Settings', 'Windows Settings', Settings, 'settings'],
+  ['WhatsApp', 'Send Messages', MessageCircle, 'whatsapp'], ['Telegram', 'Chat & Channels', Send, 'telegram'],
 ];
 
 export default function Dashboard() {
