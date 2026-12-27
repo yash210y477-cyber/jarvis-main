@@ -307,9 +307,9 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
           const choice = await resolveAutoPick('image', ctrl.signal);
           if (choice.candidates.length) {
             let imageFailure = '';
-            let candidateIndex = 0;
-            for (let tries = 0; tries < 4 && candidateIndex < choice.candidates.length; tries += 1) {
-              const candidate = choice.candidates[candidateIndex];
+            // Try every saved provider and its image models first, best first.
+            // Built-in drawing runs only after all of them fail.
+            for (const candidate of choice.candidates) {
               const providerName = providerInfo(candidate.provider).name;
               try {
                 const made = await generateImageOnline({ provider: candidate.provider, key: candidate.key, model: candidate.model, prompt: drawWhat, signal: ctrl.signal });
@@ -322,9 +322,6 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
                 if (err?.name === 'AbortError') throw err;
                 const reason = err instanceof AIError ? err.message : 'the request failed.';
                 imageFailure = `${providerName} image model could not be used: ${reason}`;
-                const next = err instanceof AIError ? nextAutoCandidate(choice.candidates, candidateIndex, err.status) : -1;
-                if (next < 0) break;
-                candidateIndex = next;
               }
             }
             if (!url) note = ` (${imageFailure} Built-in drawing was used instead.)`;

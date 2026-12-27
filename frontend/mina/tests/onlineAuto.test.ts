@@ -137,6 +137,13 @@ test('auto falls back to Gemini when only Gemini has a key', () => {
   assert.equal(image?.model, 'gemini-2.5-flash-image');
 });
 
+test('auto image candidates include every saved provider with an image model', () => {
+  const ranked = planOnlineAutoCandidates('image', allProviders);
+  assert.equal(ranked[0].provider, 'openrouter');
+  assert.ok(ranked.some((pick) => pick.provider === 'gemini' && pick.model === 'gemini-2.5-flash-image'));
+  assert.ok(ranked.every((pick) => pick.provider !== 'groq'));
+});
+
 test('auto image returns null when saved keys have no image model', () => {
   const pick = planOnlineAuto('image', [
     { provider: 'groq', models: groq },
