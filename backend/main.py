@@ -81,6 +81,7 @@ async def password_guard(request, call_next):
     public_files = (
         "/login",
         "/setup-ollama.ps1",
+        "/device/agent.zip",
         "/favicon.ico",
         "/favicon.svg",
         "/favicon-16.png",
@@ -120,19 +121,6 @@ async def password_guard(request, call_next):
             content={
                 "success": False,
                 "error": "Chat runs in the browser with Local (Ollama) or your own API key. This server endpoint is for the main account only.",
-            },
-        )
-
-    # Opening apps and PC stats work for every account. Other PC actions
-    # (screen, notifications, speaker, Telegram calls) stay with the main account.
-    if scope and (
-        path.startswith(MEMBER_BLOCKED_PREFIXES) or path in MEMBER_BLOCKED_PATHS
-    ):
-        return JSONResponse(
-            status_code=403,
-            content={
-                "success": False,
-                "error": "This action runs on the main account's PC. Log in with the main account to use it.",
             },
         )
 
@@ -244,25 +232,6 @@ INTENTS = [
     "recall",
 ]
 
-# Endpoints that act on the connected PC: main account only.
-# Opening apps (/launch, /open-app/) and PC stats (/stats) work for all accounts.
-MEMBER_BLOCKED_PREFIXES = (
-    "/notify",
-    "/screen/",
-    "/card/",
-    "/companion/",
-    "/telegram-call/",
-)
-
-# The voice picker and the browser audio work for every account; only the
-# sound of the main account's PC stays with the main account.
-MEMBER_BLOCKED_PATHS = {
-    "/voice",
-    "/voice/say",
-    "/voice/stop",
-}
-
-
 def model_choices() -> list:
     """Model names the UI may offer: auto plus each provider this server has."""
 
@@ -325,42 +294,51 @@ def _ps_quote(value: str) -> str:
 
 
 def _device_setup_powershell(server: str, username: str, token: str) -> str:
-    """Windows setup script: starts the device agent now and with every login."""
+    """Windows setup script: installs the PC agent and starts it with Windows."""
 
     run_line = (
-        "  ('sh.Run \"\"\"' + $python + '\"\" device_agent.py --server \"\"' + $server"
+        "  ('sh.Run \"\"\"' + $pythonw + '\"\" device_agent.py --server \"\"' + $server"
         " + '\"\" --username \"\"' + $username + '\"\" --token \"\"' + $token + '\"\"\", 0, False')"
     )
     return "\r\n".join([
         "$ErrorActionPreference = 'Stop'",
+        "$ProgressPreference = 'SilentlyContinue'",
+        "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
         f"$server = {_ps_quote(server)}",
         f"$username = {_ps_quote(username)}",
         f"$token = {_ps_quote(token)}",
-        "$backend = ''",
-        "$paths = @(",
-        "  (Join-Path $env:USERPROFILE 'Jarvis\\backend'),",
-        "  (Join-Path $env:USERPROFILE 'Desktop\\Jarvis\\backend'),",
-        "  (Join-Path $env:USERPROFILE 'Documents\\Jarvis\\backend'),",
-        "  (Join-Path $env:USERPROFILE 'Downloads\\Jarvis\\backend'),",
-        "  'C:\\Jarvis\\backend'",
-        ")",
-        "foreach ($path in $paths) {",
-        "  if (-not $backend -and (Test-Path (Join-Path $path 'device_agent.py'))) { $backend = $path }",
+        "$folder = Join-Path $env:LOCALAPPDATA 'JarvisAgent'",
+        "$backend = Join-Path $folder 'backend'",
+        "New-Item -ItemType Directory -Force -Path $folder | Out-Null",
+        "Write-Host 'Setting up JARVIS Device Agent (one time)...'",
+        "$zip = Join-Path $folder 'agent.zip'",
+        "$url = $server + '/device/agent.zip?username=' + [uri]::EscapeDataString($username) + '&token=' + $token",
+        "Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing",
+        "Expand-Archive -Path $zip -DestinationPath $backend -Force",
+        "Remove-Item -Path $zip -Force",
+        "$python = Join-Path $folder 'python\\python.exe'",
+        "if (-not (Test-Path $python)) {",
+        "  Write-Host 'Downloading Python (one time, about 25 MB)...'",
+        "  $installer = Join-Path $folder 'python-setup.exe'",
+        "  Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe' -OutFile $installer -UseBasicParsing",
+        "  Start-Process -FilePath $installer -ArgumentList '/quiet','InstallAllUsers=0','PrependPath=0','Include_launcher=0','Include_test=0',('TargetDir=' + (Join-Path $folder 'python')) -Wait",
+        "  Remove-Item -Path $installer -Force -ErrorAction SilentlyContinue",
         "}",
-        "if (-not $backend) {",
-        "  $hit = Get-ChildItem -Path $env:USERPROFILE -Filter 'device_agent.py' -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1",
-        "  if ($hit) { $backend = $hit.DirectoryName }",
-        "}",
-        "if (-not $backend) {",
-        "  Write-Host 'JARVIS folder not found on this PC. Keep the JARVIS project folder and run this file again.'",
+        "if (-not (Test-Path $python)) {",
+        "  Write-Host 'Python did not install. Check the internet connection and run this file again.'",
         "  Read-Host 'Press Enter to close'",
         "  exit 1",
         "}",
-        "$python = Join-Path $backend '.venv\\Scripts\\pythonw.exe'",
-        "if (-not (Test-Path $python)) { $python = Join-Path $backend '.venv\\Scripts\\python.exe' }",
-        "if (-not (Test-Path $python)) { $python = 'pythonw.exe' }",
-        "$folder = Join-Path $env:LOCALAPPDATA 'JarvisAgent'",
-        "New-Item -ItemType Directory -Force -Path $folder | Out-Null",
+        "$pythonw = Join-Path (Split-Path $python) 'pythonw.exe'",
+        "if (-not (Test-Path $pythonw)) { $pythonw = $python }",
+        "Write-Host 'Installing JARVIS PC support (one time)...'",
+        "& $python -m pip install --quiet --disable-pip-version-check --upgrade pip",
+        "& $python -m pip install --quiet --disable-pip-version-check websockets requests psutil python-dotenv pillow edge-tts numpy pygame",
+        "if ($LASTEXITCODE -ne 0) {",
+        "  Write-Host 'Could not install the PC support files. Check the internet connection and run this file again.'",
+        "  Read-Host 'Press Enter to close'",
+        "  exit 1",
+        "}",
         "$vbs = Join-Path $folder 'start.vbs'",
         "$lines = @(",
         "  'Set sh = CreateObject(\"WScript.Shell\")',",
@@ -371,7 +349,7 @@ def _device_setup_powershell(server: str, username: str, token: str) -> str:
         "$run = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
         "Set-ItemProperty -Path $run -Name 'JarvisDeviceAgent' -Value ('wscript.exe \"' + $vbs + '\"')",
         "Start-Process -FilePath 'wscript.exe' -ArgumentList ('\"' + $vbs + '\"')",
-        "Write-Host 'Done. The device agent is running now and starts with Windows.'",
+        "Write-Host 'Done. JARVIS Device Agent is running now and starts with Windows.'",
         "Start-Sleep -Seconds 2",
     ]) + "\r\n"
 
@@ -422,6 +400,66 @@ def device_setup_script(request: Request):
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": 'attachment; filename="JARVIS-Device-Agent-Setup.cmd"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+_AGENT_BUNDLE = b""
+
+
+def _agent_bundle() -> bytes:
+    """Zip of the backend Python files the device agent needs on any PC."""
+
+    global _AGENT_BUNDLE
+
+    if _AGENT_BUNDLE:
+        return _AGENT_BUNDLE
+
+    import io
+    import zipfile
+
+    root = Path(__file__).resolve().parent
+    skip = {
+        "tests", "scripts", "data", "web", "static", ".venv", "venv",
+        "__pycache__", ".pytest_cache", ".ruff_cache",
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(root.rglob("*.py")):
+            relative = path.relative_to(root)
+            if any(part in skip for part in relative.parts):
+                continue
+            archive.write(path, relative.as_posix())
+    _AGENT_BUNDLE = buffer.getvalue()
+    return _AGENT_BUNDLE
+
+
+@app.get("/device/agent.zip")
+def device_agent_zip(username: str = "", token: str = ""):
+    """PC agent code for the one-click setup; needs the account's device token."""
+
+    from auth import users
+
+    secret = settings.PASSWORD
+    username = users.clean_username(username)
+
+    if not secret or not username or not token:
+        raise HTTPException(status_code=401, detail="Login required.")
+
+    valid = hmac.compare_digest(token, users.device_token(username, "", secret))
+    if not valid and users.user_exists(username):
+        valid = hmac.compare_digest(
+            token, users.device_token(username, users.scope_for(username), secret)
+        )
+    if not valid:
+        raise HTTPException(status_code=401, detail="Login required.")
+
+    return Response(
+        content=_agent_bundle(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="jarvis-agent.zip"',
             "Cache-Control": "no-store",
         },
     )

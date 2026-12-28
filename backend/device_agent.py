@@ -51,11 +51,26 @@ _brain = None
 # -----------------------------
 
 
+_voice = None
+
+
+def _voice_engine():
+    """The local speaker engine; imports only the voice code, not the web API."""
+
+    global _voice
+
+    if _voice is None:
+
+        from voice.engine import VoiceEngine
+
+        _voice = VoiceEngine()
+
+    return _voice
+
+
 def _tts():
 
-    from api.voice import voice
-
-    return voice.tts
+    return _voice_engine().tts
 
 
 def _tool(payload):
@@ -194,10 +209,9 @@ def _cloud_chat(message):
 
 def _companion_configure():
 
-    from api.voice import voice
     from tools import companion
 
-    companion.configure(handler=_cloud_chat, speaker=voice)
+    companion.configure(handler=_cloud_chat, speaker=_voice_engine())
 
 
 def _companion_start(payload):
@@ -553,7 +567,7 @@ def main():
         help="Your JARVIS login name (needed for a member account)",
     )
 
-        parser.add_argument(
+    parser.add_argument(
 
         "--password",
 

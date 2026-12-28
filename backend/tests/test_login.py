@@ -224,9 +224,9 @@ def test_member_cannot_run_pc_actions(monkeypatch):
     assert command.status_code == 200
     assert command.json()["handled"] is True
 
-    for path in ("/notify", "/voice/say", "/chat"):
-        response = member.post(path, json={"app": "calculator", "message": "hi", "text": "hi"})
-        assert response.status_code == 403
+    # Every account can use the PC features on its own PC; offline, voice says so.
+    assert member.post("/voice/say", json={"text": "hi"}).status_code == 503
+    assert member.post("/chat", json={"message": "hi"}).status_code == 403
 
     # Member chats use their own browser key or local Ollama, never the
     # server key. The server only keeps their history.
@@ -313,11 +313,28 @@ def test_device_setup_script_uses_a_device_token(monkeypatch):
     script = base64.b64decode(encoded).decode("utf-16-le")
     assert username in script
     assert "device_agent.py" in script
+    assert "agent.zip" in script
     assert "CurrentVersion\\Run" in script
     assert "secret123" not in script  # the member password is never saved on the PC
 
     token = users.device_token(username, users.scope_for(username), "open-sesame")
     assert token in script
+
+    # The script downloads the agent code from this server with that token.
+    assert fresh_client().get("/device/agent.zip").status_code == 401
+    assert fresh_client().get(
+        f"/device/agent.zip?username={username}&token=wrong"
+    ).status_code == 401
+
+    import io
+    import zipfile
+
+    bundle = fresh_client().get(f"/device/agent.zip?username={username}&token={token}")
+    assert bundle.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(bundle.content)).namelist()
+    assert "device_agent.py" in names
+    assert "tools/builtin.py" in names
+    assert not any(name.startswith("tests/") for name in names)
 
     # A wrong token is rejected, and a token never works without its username.
     with pytest.raises(WebSocketDisconnect) as error:

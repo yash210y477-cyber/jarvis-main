@@ -178,9 +178,14 @@ traffic, and its disk is temporary: data in `backend/data` resets on restart.
 
 The easiest way: open **Settings -> Connect your PC** and press **Allow and set up
 this PC**. The browser downloads `JARVIS-Device-Agent-Setup.cmd`. Open that file
-once. It starts the device agent now and registers it to start at every Windows
-login, so the user never starts it again. When a PC feature is used and the PC
-is offline, JARVIS first asks the user's permission in a dialog.
+once. It downloads the agent code from this server, installs Python and the PC
+support files into `%LOCALAPPDATA%\JarvisAgent`, starts the agent now and
+registers it to start at every Windows login. The user does not need the JARVIS
+project or a terminal, and never starts the agent again. When a PC feature is
+used and the PC is offline, JARVIS first asks the user's permission in a dialog.
+
+Every account can use all website features (apps, stats, screen, voice, push to
+talk, notifications) on its own PC.
 
 The manual way (any computer JARVIS should control):
 
