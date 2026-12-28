@@ -2,8 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  detectOnlineTask, isProviderDownStatus, isRetiredStatus, nextAutoCandidate, planOnlineAuto, planOnlineAutoCandidates,
+  detectOnlineTask, isProviderDownStatus, isRetiredStatus, needsWebResearch, nextAutoCandidate, planOnlineAuto, planOnlineAutoCandidates,
 } from '../src/lib/onlineAuto.ts';
+
+test('web research: only for live facts and research requests', () => {
+  assert.equal(needsWebResearch('latest news about ISRO'), true);
+  assert.equal(needsWebResearch('search the web for the new iPhone price'), true);
+  assert.equal(needsWebResearch('aaj ka mausam kaisa hai'), false);
+  assert.equal(needsWebResearch('Write a Python function to reverse a string'), false);
+  assert.equal(needsWebResearch('Hello, how are you?'), false);
+});
 
 const groq = [
   { id: 'allam-2-7b', label: 'allam-2-7b' },

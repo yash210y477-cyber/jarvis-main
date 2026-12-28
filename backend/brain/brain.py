@@ -399,6 +399,68 @@ class Brain:
                 "response": FALLBACK_REPLY,
             }
 
+        # Live web research: gather web sources, then the AI writes the answer.
+        if tasks.detect(message) == "research":
+
+            research = None
+
+            try:
+
+                from web_research import research_agent
+
+                if research_agent.available():
+
+                    research = AI_POOL.submit(
+                        research_agent.research, message
+                    ).result(timeout=45)
+
+            except Exception:
+
+                research = None
+
+            if research and research.get("success"):
+
+                research_prompt = (
+                    self.context.build(message)
+                    + "\n\n### Web sources: use these facts and cite them as [1], [2]\n"
+                    + (research.get("context") or "")
+                )
+
+                try:
+
+                    answer = AI_POOL.submit(
+                        self.ai.chat, research_prompt, model, "research"
+                    ).result(timeout=AI_TIMEOUT_SECONDS)
+
+                except Exception:
+
+                    answer = None
+
+                if answer and answer.get("success"):
+
+                    text = (
+                        answer.get("response") or answer.get("message") or ""
+                    ).strip()
+
+                    citations = research.get("citations") or ""
+
+                    if citations:
+
+                        text = f"{text}\n\nSources:\n{citations}"
+
+                    self.memory.add_assistant_message(text)
+
+                    self._check_summary()
+
+                    return {
+                        "success": True,
+                        "provider": answer.get("provider", "ai"),
+                        "model": answer.get("model", ""),
+                        "action": "research",
+                        "response": text,
+                        "sources": research.get("sources", []),
+                    }
+
         # Tool-calling loop first: the model may need to act, not just talk.
         agent_result = None
 

@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  appendChat, drawPicture, getMe, getMemory, logoutJarvis, plainText, pingServer, runCommand, say, setServerVoice, stopSpeaking,
+  appendChat, drawPicture, getMe, getMemory, logoutJarvis, plainText, pingServer, runCommand, say, setServerVoice, stopSpeaking, webResearch,
+  type ResearchSource,
 } from './lib/jarvis';
 import {
   AIError, generateImageOnline, isRetiredModelError, loadKey, providerInfo, resolveAutoPick, streamLocal, streamOnline,
   type AutoCandidate, type ChatTurn, type ProviderId, type Source,
 } from './lib/ai';
-import { AUTO_MODEL, TASK_LABELS, detectOnlineTask, isProviderDownStatus, nextAutoCandidate } from './lib/onlineAuto';
+import { AUTO_MODEL, TASK_LABELS, detectOnlineTask, isProviderDownStatus, needsWebResearch, nextAutoCandidate } from './lib/onlineAuto';
 import { picturePrompt } from './lib/picturePrompt';
 import { memoryPrompt } from './lib/memoryPrompt';
 import { keepHistory, linesToMessages } from './lib/chatHistory';
@@ -491,6 +492,26 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     let stopped = false;
     const autoMode = source === 'online' && onlineModel === AUTO_MODEL;
 
+    // Live web research: the server searches and reads pages, then the AI answers with sources.
+    let researchBlock = '';
+    let researchSources: ResearchSource[] = [];
+    if (needsWebResearch(t)) {
+      try {
+        const research = await webResearch(t, ctrl.signal);
+        if (research?.success && research.context && research.sources?.length) {
+          researchSources = research.sources;
+          researchBlock = `Live web research for this question (use it and cite the sources as [1], [2]):\n${research.context}`;
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          abortRef.current = null;
+          setLast({ text: '(stopped)', streaming: false });
+          clearBusy();
+          return;
+        }
+      }
+    }
+
     const onDelta = (piece: string) => {
       if (!piece) return;
       if (!firstAt) { firstAt = performance.now(); setStatus((s) => (s === 'thinking' ? 'idle' : s)); }
@@ -504,9 +525,11 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       memoryBlock = memoryPrompt(await getMemory());
     } catch { /* chat still works without memory */ }
     // The language rule stays last, where small local models follow it best.
-    const system = memoryBlock
-      ? `${SYSTEM_RULES} ${memoryBlock} ${LANGUAGE_RULE[replyLanguage]}`
-      : systemFor(replyLanguage);
+    const system = researchBlock
+      ? [SYSTEM_RULES, memoryBlock, researchBlock, LANGUAGE_RULE[replyLanguage]].filter(Boolean).join(' ')
+      : memoryBlock
+        ? `${SYSTEM_RULES} ${memoryBlock} ${LANGUAGE_RULE[replyLanguage]}`
+        : systemFor(replyLanguage);
 
     for (let tries = 0; tries < 4; tries += 1) {
       full = '';
@@ -593,10 +616,14 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
     const seconds = Number(((ended - started) / 1000).toFixed(1));
     const firstWord = firstAt ? Number(((firstAt - started) / 1000).toFixed(1)) : seconds;
-    setLast({ streaming: false, text: full, seconds, firstWord });
-    const replyTurn: ChatTurn = { role: 'assistant', content: full };
+    const sourceList = researchSources.length
+      ? `\n\nSources:\n${researchSources.map((s) => `[${s.id}] ${s.title} - ${s.url}`).join('\n')}`
+      : '';
+    const finalText = `${full}${sourceList}`;
+    setLast({ streaming: false, text: finalText, seconds, firstWord });
+    const replyTurn: ChatTurn = { role: 'assistant', content: finalText };
     turns.current = [...history, replyTurn].slice(-16);
-    void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: full }]);
+    void appendChat([{ role: 'user', text: t }, { role: 'assistant', text: finalText }]);
     clearBusy();
     speak(plainText(full));
   };

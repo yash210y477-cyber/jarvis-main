@@ -33,6 +33,13 @@ services:
       # No local Ollama in the cloud.
       - key: ENABLE_OLLAMA
         value: "0"
+      # Live web research: Endless Search key + optional Jina Reader key.
+      - key: WEB_SEARCH_ENABLED
+        value: "true"
+      - key: ENDLESS_SEARCH_KEY
+        sync: false
+      - key: JINA_API_KEY
+        sync: false
       # No desktop (toast, push-to-talk) or Telegram side services on the server.
       - key: JARVIS_NOTIFICATIONS
         value: "0"

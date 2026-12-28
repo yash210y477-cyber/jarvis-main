@@ -216,6 +216,29 @@ export async function getStats(): Promise<Stats | null> {
   } catch { return null; }
 }
 
+// ---- live web research: sources and page text for the AI to answer with ----
+export type ResearchSource = { id: number; title: string; url: string; snippet?: string };
+export type ResearchResult = {
+  success: boolean; query?: string; sources?: ResearchSource[]; context?: string; citations?: string; error?: string;
+};
+
+export async function webResearch(query: string, signal?: AbortSignal): Promise<ResearchResult | null> {
+  try {
+    const r = await fetch(`${API}/research`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...auth() },
+      body: JSON.stringify({ query }),
+      signal,
+      cache: 'no-store',
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (error: any) {
+    if (error?.name === 'AbortError') throw error;
+    return null;
+  }
+}
+
 // Is this account's own PC connected through the device agent?
 export type DeviceStatus = { online: boolean; device: { name?: string; platform?: string }; connected_at: number | null };
 export async function getDeviceStatus(): Promise<DeviceStatus | null> {

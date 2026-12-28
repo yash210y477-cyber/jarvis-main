@@ -263,6 +263,27 @@ class Settings:
     )
 
     # ==========================================================
+    # WEB RESEARCH (Endless Search + Jina Reader)
+    # ==========================================================
+
+    # On by default; research needs ENDLESS_SEARCH_KEY to do anything.
+    WEB_SEARCH_ENABLED = os.getenv("WEB_SEARCH_ENABLED", "1") not in (
+        "0", "false", "False", "no"
+    )
+
+    # Free API key from https://search.endless.sbs (100 searches a day).
+    ENDLESS_SEARCH_KEY = os.getenv("ENDLESS_SEARCH_KEY", "")
+
+    ENDLESS_SEARCH_URL = os.getenv(
+        "ENDLESS_SEARCH_URL", "https://api.endless.sbs/search"
+    )
+
+    # Optional: a key raises the Jina Reader limit (about 20 reads a minute without).
+    JINA_API_KEY = os.getenv("JINA_API_KEY", "")
+
+    JINA_READER_URL = os.getenv("JINA_READER_URL", "https://r.jina.ai")
+
+    # ==========================================================
     # PROVIDER PRIORITY
     # ==========================================================
 

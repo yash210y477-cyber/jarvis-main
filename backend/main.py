@@ -638,6 +638,20 @@ def command(data: dict):
         }
 
 
+@app.post("/research")
+def web_research_route(data: dict):
+    """Live web research for the browser chat: search, read pages, list sources."""
+
+    from web_research import research_agent
+
+    query = " ".join(str(data.get("query") or "").split())
+
+    if not query:
+        raise HTTPException(status_code=400, detail="query is required")
+
+    return research_agent.research(query)
+
+
 def _offline_pc_error() -> dict:
     """PC actions never fall back to the public server; the user's PC must be online."""
     return {"success": False, "offline": True, "error": OFFLINE_ERROR}

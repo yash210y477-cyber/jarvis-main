@@ -933,6 +933,23 @@ def build_registry():
         examples=["search for python decorators"],
     )
 
+    from web_research import research_agent
+
+    registry.register(
+        "web_research",
+        research_agent.research,
+        description=(
+            "Research the live web: search current facts, read the best pages "
+            "and return numbered sources to cite."
+        ),
+        schema=_schema(
+            {"query": {"type": "string", "description": "What to research."}},
+            ["query"],
+        ),
+        category="web",
+        examples=["latest news about ISRO", "compare the newest iPhone prices"],
+    )
+
     # -----------------------------
     # Lock / power
     # -----------------------------

@@ -206,6 +206,29 @@ calls. Check `GET /device/status`: `{"success": true, "online": true}`.
 Without the agent, chat and memory still work, and apps or PC stats on a public
 server return a clear offline error instead of using the server itself.
 
+## Web research (live answers with sources)
+
+When a question needs current facts, JARVIS searches the web, reads the top
+pages and gives the existing LLM the facts with numbered sources. No AI key is
+needed on the server: the browser chat uses the user's own key, and the local
+Ollama model writes the reply on the server.
+
+- **Endless Search** finds the pages. Make a free key at
+  <https://search.endless.sbs> and set `ENDLESS_SEARCH_KEY`. The free plan
+  allows 100 searches a day and is advertised for prototypes and personal
+  projects; check the terms for public production use.
+- **Jina Reader** turns each page into clean Markdown. It works without a key
+  (about 20 reads a minute). Set `JINA_API_KEY` for higher limits.
+- `WEB_SEARCH_ENABLED=true` turns the feature on. It is on by default; with no
+  `ENDLESS_SEARCH_KEY` it stays off and chat works as before.
+
+The modules live in `backend/web_research/`: `endless_search.py`,
+`jina_reader.py`, `source_manager.py` and `research_agent.py`. `POST /research`
+with `{"query": "..."}` returns the numbered sources and their page text. The
+browser chat calls it for research questions and shows the source links under
+the answer, the server agent has a `web_research` tool, and server chat uses
+it for research tasks.
+
 ## Deploy (frontend)
 
 The UI is published as a static site on Freebuff Sites:

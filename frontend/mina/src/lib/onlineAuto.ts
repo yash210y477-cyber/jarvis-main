@@ -173,3 +173,15 @@ export function planOnlineAutoCandidates(task: OnlineTask, catalogs: ProviderCat
 export function planOnlineAuto(task: OnlineTask, catalogs: ProviderCatalog[]): AutoPick | null {
   return planOnlineAutoCandidates(task, catalogs)[0] ?? null;
 }
+
+// Words that ask for facts from the live web, so the server searches first.
+const WEB_ASK = /\b(search the web|web search|google it|look up|find out|research on|research about|do research|search karo|dhundo|khoj|latest news|current status|what is happening|what's happening|batao detail|detail me batao|ke baare me batao|ke bare me batao|with sources)\b/i;
+const WEB_FRESH = /\b(latest|news|today|tonight|yesterday|current|currently|recent|recently|this (week|month|year)|20(2[4-9]|3\d)|price|prices|cost|how much|who won|score|weather|forecast|trending|update|updates|release date|launch date|stock price|result|results|compare|comparison|versus|vs|trend|statistics)\b/i;
+
+/** True when the message asks for current facts from the web. */
+export function needsWebResearch(text: string): boolean {
+  const t = (text || '').trim();
+  if (t.length < 3) return false;
+  if (WEB_ASK.test(t)) return true;
+  return WEB_FRESH.test(t) && t.split(/\s+/).length >= 3;
+}

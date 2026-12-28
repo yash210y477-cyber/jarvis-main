@@ -22,6 +22,7 @@ from config.caller import user_scope
 # Every other tool runs on the user's PC while its agent is connected.
 SERVER_TOOLS = {
     "search_web",
+    "web_research",
     "generate_image",
     "send_email",
     "read_inbox",
