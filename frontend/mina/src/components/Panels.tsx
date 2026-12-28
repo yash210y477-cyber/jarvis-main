@@ -6,7 +6,7 @@ import { useJarvis } from '../state';
 import AIPanel from './AIPanel';
 
 import { API } from '../config';
-import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, getDeviceStatus, type ChatSummary, type LanguageOption, type MemoryFact, type Voice, type DeviceStatus } from '../lib/jarvis';
+import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, getDeviceStatus, downloadDeviceSetup, type ChatSummary, type LanguageOption, type MemoryFact, type Voice, type DeviceStatus } from '../lib/jarvis';
 
 const Head = ({ children }: { children: ReactNode }) => (
   <FadeIn><h2 className="hero-heading font-black uppercase leading-none tracking-tight text-center mb-10 sm:mb-14" style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>{children}</h2></FadeIn>
@@ -154,6 +154,7 @@ function DeviceAgent() {
   const { username } = useJarvis();
   const [status, setStatus] = useState<DeviceStatus | null>(null);
   const [copied, setCopied] = useState(false);
+  const [setupNote, setSetupNote] = useState('');
   const load = async () => setStatus(await getDeviceStatus());
   usePolling(load);
   useEffect(() => {
@@ -168,6 +169,12 @@ function DeviceAgent() {
     try { await navigator.clipboard.writeText(command); setCopied(true); window.setTimeout(() => setCopied(false), 2000); }
     catch { setCopied(false); }
   };
+  const setup = async () => {
+    const ok = await downloadDeviceSetup();
+    setSetupNote(ok
+      ? 'Setup file downloaded. Open JARVIS-Device-Agent-Setup.cmd once on this Windows PC. It starts the agent now and with every Windows login.'
+      : 'Could not make the setup file. Use the command below.');
+  };
   const online = !!status?.online;
   return (
     <div className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base border-t border-[#D7E2EA]/15 pt-4">
@@ -179,6 +186,10 @@ function DeviceAgent() {
         <span className="inline-block w-2 h-2 rounded-full" style={{ background: online ? '#4ADE80' : '#F87171' }} />
         {status === null ? 'Checking device status…' : online ? `Device online${status.device?.name ? `: ${status.device.name}` : ''}` : 'Device offline'}
       </span>
+      <div className="flex flex-wrap gap-3 items-center">
+        <button type="button" className={ghost + ' !border-[#A8651F]'} onClick={() => { void setup(); }}>Allow and set up this PC</button>
+      </div>
+      {setupNote && <span className="text-[11px] normal-case tracking-normal opacity-75">{setupNote}</span>}
       <div className="flex flex-wrap gap-3 items-center">
         <code className="flex-1 min-w-0 break-all bg-[#D7E2EA]/10 rounded-2xl px-4 py-2 text-[11px] normal-case tracking-normal">{command}</code>
         <button type="button" className={ghost} onClick={copy}>{copied ? 'Copied' : 'Copy command'}</button>

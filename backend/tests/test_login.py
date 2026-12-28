@@ -274,3 +274,73 @@ def test_each_member_connects_its_own_device_agent(monkeypatch):
         assert owner_view["online"] is False
 
     assert member.get("/device/status").json()["online"] is False
+
+
+def test_favicon_is_public_on_the_login_page(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    browser = fresh_client()
+
+    # The browser asks for the icon without a session; it must not get a 401.
+    for path in ("/favicon.svg", "/favicon.ico", "/favicon-32.png", "/apple-touch-icon.png"):
+        response = browser.get(path)
+        assert response.status_code not in (401, 302)
+
+
+def test_device_setup_script_uses_a_device_token(monkeypatch):
+
+    import base64
+
+    from auth import users
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    member = fresh_client()
+    username = name("setup")
+
+    assert member.post("/auth/register", json={"username": username, "password": "secret123"}).status_code == 200
+
+    # Without a login there is no setup file.
+    assert fresh_client().get("/device/setup.cmd").status_code == 401
+
+    setup = member.get("/device/setup.cmd")
+    assert setup.status_code == 200
+    assert "JARVIS-Device-Agent-Setup.cmd" in setup.headers["content-disposition"]
+    assert "EncodedCommand" in setup.text
+
+    encoded = setup.text.split("EncodedCommand ", 1)[1].split("\r\n", 1)[0]
+    script = base64.b64decode(encoded).decode("utf-16-le")
+    assert username in script
+    assert "device_agent.py" in script
+    assert "CurrentVersion\\Run" in script
+    assert "secret123" not in script  # the member password is never saved on the PC
+
+    token = users.device_token(username, users.scope_for(username), "open-sesame")
+    assert token in script
+
+    # A wrong token is rejected, and a token never works without its username.
+    with pytest.raises(WebSocketDisconnect) as error:
+        with fresh_client().websocket_connect(f"/device/ws?username={username}&token=wrong") as websocket:
+            websocket.receive_json()
+    assert error.value.code == 1008
+
+    with pytest.raises(WebSocketDisconnect) as error:
+        with fresh_client().websocket_connect(f"/device/ws?token={token}") as websocket:
+            websocket.receive_json()
+    assert error.value.code == 1008
+
+    # The setup token connects this member's PC without the login password.
+    with member.websocket_connect(f"/device/ws?username={username}&token={token}") as websocket:
+        assert websocket.receive_json() == {"status": "ready"}
+        websocket.send_json({"type": "hello", "name": "SetupPC", "platform": "Windows"})
+        status = member.get("/device/status").json()
+        for _ in range(40):
+            if status["device"].get("name") == "SetupPC":
+                break
+            time.sleep(0.05)
+            status = member.get("/device/status").json()
+        assert status["online"] is True
+        assert status["device"]["name"] == "SetupPC"
+
+    assert member.get("/device/status").json()["online"] is False

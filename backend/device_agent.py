@@ -41,6 +41,7 @@ SAMPLE = "Hello. I'm Jarvis, your personal assistant. This is how I sound."
 SERVER_HTTP = ""
 PASSWORD = ""
 USERNAME = ""
+TOKEN = ""
 
 _brain = None
 
@@ -439,24 +440,34 @@ def _handle(ws, lock, loop, message):
         print(f"Could not answer the server: {error}")
 
 
-async def run(server, password, username=""):
+async def run(server, password="", username="", token=""):
 
-    global SERVER_HTTP, PASSWORD, USERNAME
+    global SERVER_HTTP, PASSWORD, USERNAME, TOKEN
 
     SERVER_HTTP = server.rstrip("/")
 
     if not SERVER_HTTP.startswith(("http://", "https://")):
         SERVER_HTTP = "https://" + SERVER_HTTP
 
-    PASSWORD = password
+    PASSWORD = password or ""
 
     USERNAME = (username or "").strip()
 
-    query = {"password": password}
+    TOKEN = (token or "").strip()
+
+    query = {}
+
+    if PASSWORD:
+
+        query["password"] = PASSWORD
 
     if USERNAME:
 
         query["username"] = USERNAME
+
+    if TOKEN:
+
+        query["token"] = TOKEN
 
     socket_url = (
         SERVER_HTTP.replace("https://", "wss://").replace("http://", "ws://")
@@ -542,23 +553,37 @@ def main():
         help="Your JARVIS login name (needed for a member account)",
     )
 
-    parser.add_argument(
+        parser.add_argument(
+
         "--password",
+
         default=os.getenv("JARVIS_PASSWORD", ""),
+
         help="Your JARVIS login password (the server JARVIS_PASSWORD for the main account)",
+
+    )
+
+    parser.add_argument(
+
+        "--token",
+
+        default=os.getenv("JARVIS_DEVICE_TOKEN", ""),
+
+        help="Device key from the one-click setup (used instead of a password)",
+
     )
 
     args = parser.parse_args()
 
-    if not args.server or not args.password:
+    if not args.server or not (args.password or args.token):
 
         parser.error(
-            "--server and --password are required "
-            "(or set JARVIS_SERVER_URL and JARVIS_PASSWORD)."
+            "--server and --password (or --token) are required "
+            "(or set JARVIS_SERVER_URL, JARVIS_PASSWORD / JARVIS_DEVICE_TOKEN)."
         )
 
     try:
-        asyncio.run(run(args.server, args.password, args.username))
+        asyncio.run(run(args.server, args.password, args.username, args.token))
     except KeyboardInterrupt:
         print("\nStopped.")
 

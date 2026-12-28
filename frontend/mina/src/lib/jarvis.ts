@@ -227,6 +227,24 @@ export async function getDeviceStatus(): Promise<DeviceStatus | null> {
   } catch { return null; }
 }
 
+// One-click Windows setup: starts the agent now and with every Windows login.
+export async function downloadDeviceSetup(): Promise<boolean> {
+  try {
+    const r = await fetch(`${API}/device/setup.cmd`, { cache: 'no-store' });
+    if (!r.ok) return false;
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'JARVIS-Device-Agent-Setup.cmd';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch { return false; }
+}
+
 // App, website and search commands run on the connected PC without using an AI model.
 // A normal question returns handled false, so the chat asks the AI model as usual.
 export type CommandResult = { handled: boolean; reply?: string; error?: boolean };

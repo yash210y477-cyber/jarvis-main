@@ -10,6 +10,7 @@ import { AUTO_MODEL, TASK_LABELS, detectOnlineTask, isProviderDownStatus, nextAu
 import { picturePrompt } from './lib/picturePrompt';
 import { memoryPrompt } from './lib/memoryPrompt';
 import { keepHistory, linesToMessages } from './lib/chatHistory';
+import { requestPcPermission } from './lib/pcConsent';
 
 export type Msg = {
   role: 'user' | 'jarvis';
@@ -372,7 +373,14 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
     // App, website and search commands run on the connected PC without an AI model.
     sending.current = true;
-    const command = await runCommand(t);
+    let command = await runCommand(t);
+    // A PC command on a public server asks the user's permission to connect this PC.
+    if (command?.handled && command.error && authed && /not connected/i.test(command.reply || '')) {
+      sending.current = false;
+      const ready = await requestPcPermission('run PC commands from the chat');
+      sending.current = true;
+      if (ready) command = await runCommand(t);
+    }
     sending.current = false;
     if (command?.handled) {
       const reply = command.reply || 'Done.';

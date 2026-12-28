@@ -138,6 +138,21 @@ def _save_recovery(conn, username: str, code: str) -> None:
     )
 
 
+def device_token(username: str, scope: str, secret: str) -> str:
+    """Short-lived-free device key for one account, made from the server secret.
+
+    The Windows setup script uses this instead of the user's password, so the
+    password never has to be saved on the PC.
+    """
+
+    if not secret:
+        return ""
+
+    message = f"jarvis-device:{scope or ''}:{clean_username(username)}".encode("utf-8")
+
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()[:40]
+
+
 def scope_for(username: str) -> str:
     """A safe folder name that holds one member's private data."""
 

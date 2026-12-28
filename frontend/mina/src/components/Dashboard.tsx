@@ -4,7 +4,8 @@ import type { LucideIcon } from 'lucide-react';
 import { Globe, Code2, FolderOpen, Terminal, Calculator, Settings, Cpu, MemoryStick, HardDrive, Wifi, Mic, MessageCircle, Send } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
-import { getStats, launchApp, type Stats } from '../lib/jarvis';
+import { getDeviceStatus, getStats, launchApp, type Stats } from '../lib/jarvis';
+import { requestPcPermission } from '../lib/pcConsent';
 
 const GRAD = 'linear-gradient(123deg, #1B120A 7%, #6B3F1D 37%, #A8651F 72%, #D9963A 100%)';
 const card = 'rounded-[32px] sm:rounded-[40px] border-2 border-[#D7E2EA]/40 p-5 sm:p-6';
@@ -19,7 +20,7 @@ const apps: [string, string, LucideIcon, string][] = [
 ];
 
 export default function Dashboard() {
-  const { status, toggleMic, jarvisSays } = useJarvis();
+  const { status, toggleMic, jarvisSays, authed } = useJarvis();
   const [stats, setStats] = useState<Stats>({ cpu: 0, memory: 0, storage: 0 });
   const [demo, setDemo] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
@@ -35,6 +36,28 @@ export default function Dashboard() {
   ];
   const label = { idle: 'Voice idle', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking…' }[status];
 
+  // Ask the user before JARVIS uses their PC. When allowed, open the app.
+  const openApp = async (key: string, name: string) => {
+    if (authed) {
+      const device = await getDeviceStatus();
+      if (!device?.online) {
+        const ready = await requestPcPermission(`open ${name}`);
+        if (!ready) {
+          jarvisSays('PC is not connected. Allow the device agent to open apps on your PC.');
+          return;
+        }
+      }
+    }
+    jarvisSays(await launchApp(key));
+  };
+
+  const allowStats = async () => {
+    const ready = await requestPcPermission('show PC stats');
+    if (!ready) return;
+    const s = await getStats();
+    if (s) { setStats(s); setDemo(false); }
+  };
+
   return (
     <section id="dashboard" className="px-5 sm:px-8 md:px-10 py-20 sm:py-24 md:py-32" style={{ background: '#0C0C0C' }}>
       <FadeIn><h2 className="hero-heading font-black uppercase leading-none tracking-tight text-center mb-12 sm:mb-16" style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>Dashboard</h2></FadeIn>
@@ -42,7 +65,7 @@ export default function Dashboard() {
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-5">
           {apps.map(([name, sub, I, key], i) => (
             <FadeIn key={key} delay={i * 0.06}>
-              <button onClick={async () => jarvisSays(await launchApp(key))} className={`${card} w-full text-left bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10 transition-colors flex flex-col gap-4`}>
+              <button onClick={() => { void openApp(key, name); }} className={`${card} w-full text-left bg-transparent cursor-pointer hover:bg-[#D7E2EA]/10 transition-colors flex flex-col gap-4`}>
                 <Tile I={I} />
                 <div><div className="text-[#D7E2EA] font-semibold uppercase" style={{ fontSize: 'clamp(1rem, 2vw, 1.6rem)' }}>{name}</div>
                   <div className="text-[#D7E2EA] font-light opacity-60" style={{ fontSize: 'clamp(0.8rem, 1.3vw, 1.2rem)' }}>{sub}</div></div>
@@ -61,7 +84,14 @@ export default function Dashboard() {
             </FadeIn>
           ))}
         </div>
-        {demo && <p className="text-[#D7E2EA]/50 text-xs text-center uppercase tracking-widest">PC stats unavailable — connect the Device agent in Settings</p>}
+        {demo && (
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <p className="text-[#D7E2EA]/50 text-xs text-center uppercase tracking-widest">PC stats unavailable — this PC is not connected</p>
+            {authed && (
+              <button type="button" onClick={() => { void allowStats(); }} className="rounded-full border-2 border-[#D7E2EA] text-[#D7E2EA] font-medium uppercase tracking-widest px-5 py-1 text-[11px] hover:bg-[#D7E2EA]/10 transition-colors bg-transparent cursor-pointer">Allow PC access</button>
+            )}
+          </div>
+        )}
         <FadeIn>
           <div className={`${card} flex items-center justify-between gap-4`}>
             <div className="flex items-center gap-4">

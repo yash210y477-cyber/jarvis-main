@@ -3,6 +3,7 @@ import HeroSection from './components/Hero';
 import Dashboard from './components/Dashboard';
 import Chat from './components/Chat';
 import Panels from './components/Panels';
+import PcPermissionHost from './components/PcPermission';
 import { JarvisProvider, useJarvis } from './state';
 
 function ServerBanner() {
@@ -46,6 +47,7 @@ export default function App() {
   return (
     <JarvisProvider>
       <ServerBanner />
+      <PcPermissionHost />
       <main style={{ background: '#0C0C0C', overflowX: 'clip', fontFamily: "'Kanit', sans-serif" }}>
         <HeroSection />
         <Dashboard />

@@ -1,7 +1,9 @@
 import asyncio
+import base64
 import hmac
 import json
 import platform
+import re
 import socket
 import subprocess
 from pathlib import Path
@@ -10,6 +12,8 @@ import psutil
 from fastapi import (
     FastAPI,
     HTTPException,
+    Request,
+    Response,
     WebSocket,
     WebSocketDisconnect,
 )
@@ -72,8 +76,21 @@ async def password_guard(request, call_next):
     if not password or path == "/health":
         return await call_next(request)
 
-    # The login page, its script, its API and the Windows setup script are public.
-    if path in ("/login", "/setup-ollama.ps1") or path.startswith("/auth/") or path.startswith("/static/"):
+    # The login page, its script, its API, the Windows setup script and the
+    # favicon files are public, so the login tab shows the JARVIS icon too.
+    public_files = (
+        "/login",
+        "/setup-ollama.ps1",
+        "/favicon.ico",
+        "/favicon.svg",
+        "/favicon-16.png",
+        "/favicon-32.png",
+        "/favicon-48.png",
+        "/favicon-192.png",
+        "/favicon-512.png",
+        "/apple-touch-icon.png",
+    )
+    if path in public_files or path.startswith(("/auth/", "/static/")):
         return await call_next(request)
 
     identity = identity_from_request(request)
@@ -299,6 +316,115 @@ def device_status():
     """Whether the user's own PC is connected to run local actions."""
 
     return {"success": True, **BRIDGE.info()}
+
+
+def _ps_quote(value: str) -> str:
+    """A safe single-quoted PowerShell string literal."""
+
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _device_setup_powershell(server: str, username: str, token: str) -> str:
+    """Windows setup script: starts the device agent now and with every login."""
+
+    run_line = (
+        "  ('sh.Run \"\"\"' + $python + '\"\" device_agent.py --server \"\"' + $server"
+        " + '\"\" --username \"\"' + $username + '\"\" --token \"\"' + $token + '\"\"\", 0, False')"
+    )
+    return "\r\n".join([
+        "$ErrorActionPreference = 'Stop'",
+        f"$server = {_ps_quote(server)}",
+        f"$username = {_ps_quote(username)}",
+        f"$token = {_ps_quote(token)}",
+        "$backend = ''",
+        "$paths = @(",
+        "  (Join-Path $env:USERPROFILE 'Jarvis\\backend'),",
+        "  (Join-Path $env:USERPROFILE 'Desktop\\Jarvis\\backend'),",
+        "  (Join-Path $env:USERPROFILE 'Documents\\Jarvis\\backend'),",
+        "  (Join-Path $env:USERPROFILE 'Downloads\\Jarvis\\backend'),",
+        "  'C:\\Jarvis\\backend'",
+        ")",
+        "foreach ($path in $paths) {",
+        "  if (-not $backend -and (Test-Path (Join-Path $path 'device_agent.py'))) { $backend = $path }",
+        "}",
+        "if (-not $backend) {",
+        "  $hit = Get-ChildItem -Path $env:USERPROFILE -Filter 'device_agent.py' -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1",
+        "  if ($hit) { $backend = $hit.DirectoryName }",
+        "}",
+        "if (-not $backend) {",
+        "  Write-Host 'JARVIS folder not found on this PC. Keep the JARVIS project folder and run this file again.'",
+        "  Read-Host 'Press Enter to close'",
+        "  exit 1",
+        "}",
+        "$python = Join-Path $backend '.venv\\Scripts\\pythonw.exe'",
+        "if (-not (Test-Path $python)) { $python = Join-Path $backend '.venv\\Scripts\\python.exe' }",
+        "if (-not (Test-Path $python)) { $python = 'pythonw.exe' }",
+        "$folder = Join-Path $env:LOCALAPPDATA 'JarvisAgent'",
+        "New-Item -ItemType Directory -Force -Path $folder | Out-Null",
+        "$vbs = Join-Path $folder 'start.vbs'",
+        "$lines = @(",
+        "  'Set sh = CreateObject(\"WScript.Shell\")',",
+        "  ('sh.CurrentDirectory = \"' + $backend.Replace('\"', '\"\"') + '\"'),",
+        run_line,
+        ")",
+        "Set-Content -Path $vbs -Value $lines -Encoding ASCII",
+        "$run = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+        "Set-ItemProperty -Path $run -Name 'JarvisDeviceAgent' -Value ('wscript.exe \"' + $vbs + '\"')",
+        "Start-Process -FilePath 'wscript.exe' -ArgumentList ('\"' + $vbs + '\"')",
+        "Write-Host 'Done. The device agent is running now and starts with Windows.'",
+        "Start-Sleep -Seconds 2",
+    ]) + "\r\n"
+
+
+@app.get("/device/setup.cmd")
+def device_setup_script(request: Request):
+    """One-click Windows setup for the logged-in account's own device agent."""
+
+    from auth import users
+
+    found = identity_from_request(request)
+
+    if found is None:
+        raise HTTPException(status_code=401, detail="Login required.")
+
+    username, scope = found
+
+    secret = settings.PASSWORD
+
+    if not secret:
+        raise HTTPException(
+            status_code=400,
+            detail="The automatic setup needs a server with a login password.",
+        )
+
+    host = (
+        request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    ).split(",")[0].strip()
+    host = re.sub(r"[^A-Za-z0-9.\-:]", "", host)
+    proto = (
+        request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    ).split(",")[0].strip().lower()
+    if proto not in ("http", "https"):
+        proto = "https"
+
+    server = f"{proto}://{host}"
+    token = users.device_token(username, scope, secret)
+    script = _device_setup_powershell(server, username, token)
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    body = (
+        "@echo off\r\n"
+        "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand "
+        + encoded
+        + "\r\necho.\r\npause\r\n"
+    )
+    return Response(
+        content=body,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": 'attachment; filename="JARVIS-Device-Agent-Setup.cmd"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.get("/setup-ollama.ps1", include_in_schema=False)
@@ -919,17 +1045,31 @@ async def device_socket(websocket: WebSocket):
     )
 
     username = users.clean_username(websocket.query_params.get("username") or "")
+    token = websocket.query_params.get("token") or ""
 
     # Only a server with a login password accepts an agent.
-    if not password or not given:
+    if not password:
         await websocket.close(code=1008)
         return
 
-    if hmac.compare_digest(given, password):
+    scope = None
+
+    if given and hmac.compare_digest(given, password):
         scope = ""
-    elif username and users.verify_user(username, given):
+    elif username and given and users.verify_user(username, given):
         scope = users.scope_for(username)
-    else:
+    elif username and token:
+        # Token made by /device/setup.cmd: no password is stored on the PC.
+        if hmac.compare_digest(
+            token, users.device_token(username, "", password)
+        ):
+            scope = ""
+        elif users.user_exists(username) and hmac.compare_digest(
+            token, users.device_token(username, users.scope_for(username), password)
+        ):
+            scope = users.scope_for(username)
+
+    if scope is None:
         await websocket.close(code=1008)
         return
 

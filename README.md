@@ -176,8 +176,13 @@ traffic, and its disk is temporary: data in `backend/data` resets on restart.
 
 ### Control your own PC from the public URL
 
-Start the device agent on the computer JARVIS should control (Windows for app,
-screen, sound and microphone actions):
+The easiest way: open **Settings -> Connect your PC** and press **Allow and set up
+this PC**. The browser downloads `JARVIS-Device-Agent-Setup.cmd`. Open that file
+once. It starts the device agent now and registers it to start at every Windows
+login, so the user never starts it again. When a PC feature is used and the PC
+is offline, JARVIS first asks the user's permission in a dialog.
+
+The manual way (any computer JARVIS should control):
 
 ```bat
 cd backend
