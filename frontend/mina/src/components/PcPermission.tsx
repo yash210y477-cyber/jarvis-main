@@ -88,7 +88,7 @@ export default function PcPermissionHost() {
           <>
             <h3 className="font-black uppercase tracking-tight text-2xl mb-2">One step on this PC</h3>
             <p className="font-light text-sm leading-relaxed opacity-85 mb-2">
-              The setup file <b>JARVIS-Device-Agent-Setup.cmd</b> is downloaded. Open it once on this Windows PC.
+              The installer <b>JARVIS-Setup.exe</b> is downloaded. Open it on this Windows PC, press Yes on the Windows prompt, and enter this server URL, your username and password.
             </p>
             <p className="font-light text-sm leading-relaxed opacity-70 mb-4">
               It starts the agent now and starts it again with every Windows login. You never need to start it again.

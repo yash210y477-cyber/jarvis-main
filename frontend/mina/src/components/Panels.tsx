@@ -172,7 +172,7 @@ function DeviceAgent() {
   const setup = async () => {
     const ok = await downloadDeviceSetup();
     setSetupNote(ok
-      ? 'Setup file downloaded. Open JARVIS-Device-Agent-Setup.cmd once on this Windows PC. It starts the agent now and with every Windows login.'
+      ? 'Installer downloaded. Open JARVIS-Setup.exe on this Windows PC, press Yes on the Windows prompt, and enter this server URL, your username and password. It starts the agent now and with every Windows login.'
       : 'Could not make the setup file. Use the command below.');
   };
   const online = !!status?.online;

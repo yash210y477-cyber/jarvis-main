@@ -82,6 +82,7 @@ async def password_guard(request, call_next):
         "/login",
         "/setup-ollama.ps1",
         "/device/agent.zip",
+        "/device/installer.exe",
         "/favicon.ico",
         "/favicon.svg",
         "/favicon-16.png",
@@ -326,7 +327,6 @@ def _device_setup_powershell(server: str, username: str, token: str) -> str:
         "}",
         "if (-not (Test-Path $python)) {",
         "  Write-Host 'Python did not install. Check the internet connection and run this file again.'",
-        "  Read-Host 'Press Enter to close'",
         "  exit 1",
         "}",
         "$pythonw = Join-Path (Split-Path $python) 'pythonw.exe'",
@@ -336,7 +336,6 @@ def _device_setup_powershell(server: str, username: str, token: str) -> str:
         "& $python -m pip install --quiet --disable-pip-version-check websockets requests psutil python-dotenv pillow edge-tts numpy pygame",
         "if ($LASTEXITCODE -ne 0) {",
         "  Write-Host 'Could not install the PC support files. Check the internet connection and run this file again.'",
-        "  Read-Host 'Press Enter to close'",
         "  exit 1",
         "}",
         "$vbs = Join-Path $folder 'start.vbs'",
@@ -354,9 +353,8 @@ def _device_setup_powershell(server: str, username: str, token: str) -> str:
     ]) + "\r\n"
 
 
-@app.get("/device/setup.cmd")
-def device_setup_script(request: Request):
-    """One-click Windows setup for the logged-in account's own device agent."""
+def _device_setup_for(request: Request) -> tuple[str, str, str]:
+    """Server URL, username and device token for the logged-in account."""
 
     from auth import users
 
@@ -387,6 +385,27 @@ def device_setup_script(request: Request):
 
     server = f"{proto}://{host}"
     token = users.device_token(username, scope, secret)
+    return server, username, token
+
+
+@app.get("/device/setup.ps1")
+def device_setup_powershell(request: Request):
+    """PowerShell setup script for the installer; needs a logged-in account."""
+
+    server, username, token = _device_setup_for(request)
+    script = _device_setup_powershell(server, username, token)
+    return Response(
+        content=script,
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/device/setup.cmd")
+def device_setup_script(request: Request):
+    """One-click Windows setup for the logged-in account's own device agent."""
+
+    server, username, token = _device_setup_for(request)
     script = _device_setup_powershell(server, username, token)
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     body = (
@@ -402,6 +421,23 @@ def device_setup_script(request: Request):
             "Content-Disposition": 'attachment; filename="JARVIS-Device-Agent-Setup.cmd"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+@app.get("/device/installer.exe", include_in_schema=False)
+def device_installer():
+    """Generic Windows installer (JARVIS-Setup.exe); asks for login at install time."""
+
+    path = Path(__file__).resolve().parent / "static" / "JARVIS-Setup.exe"
+
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Installer not found.")
+
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename="JARVIS-Setup.exe",
+        headers={"Cache-Control": "no-store"},
     )
 
 

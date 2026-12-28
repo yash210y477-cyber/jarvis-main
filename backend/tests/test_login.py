@@ -288,6 +288,22 @@ def test_favicon_is_public_on_the_login_page(monkeypatch):
         assert response.status_code not in (401, 302)
 
 
+def test_device_installer_download_needs_no_login(monkeypatch):
+
+    from pathlib import Path
+
+    if not (Path(app_module.__file__).resolve().parent / "static" / "JARVIS-Setup.exe").is_file():
+        pytest.skip("installer exe is not built")
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    response = fresh_client().get("/device/installer.exe")
+
+    assert response.status_code == 200
+    assert "JARVIS-Setup.exe" in response.headers["content-disposition"]
+    assert not response.content.startswith(b"{")
+
+
 def test_device_setup_script_uses_a_device_token(monkeypatch):
 
     import base64
@@ -319,6 +335,16 @@ def test_device_setup_script_uses_a_device_token(monkeypatch):
 
     token = users.device_token(username, users.scope_for(username), "open-sesame")
     assert token in script
+
+    # The installer logs in and fetches the same script as plain PowerShell.
+    assert fresh_client().get("/device/setup.ps1").status_code == 401
+    ps_script = member.get("/device/setup.ps1")
+    assert ps_script.status_code == 200
+    assert username in ps_script.text
+    assert token in ps_script.text
+    assert "device_agent.py" in ps_script.text
+    assert "Read-Host" not in ps_script.text
+    assert "secret123" not in ps_script.text
 
     # The script downloads the agent code from this server with that token.
     assert fresh_client().get("/device/agent.zip").status_code == 401

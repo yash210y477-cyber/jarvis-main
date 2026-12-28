@@ -250,16 +250,17 @@ export async function getDeviceStatus(): Promise<DeviceStatus | null> {
   } catch { return null; }
 }
 
-// One-click Windows setup: starts the agent now and with every Windows login.
+// One-click Windows installer: asks for JARVIS login, then starts the agent
+// now and with every Windows login.
 export async function downloadDeviceSetup(): Promise<boolean> {
   try {
-    const r = await fetch(`${API}/device/setup.cmd`, { cache: 'no-store' });
+    const r = await fetch(`${API}/device/installer.exe`, { cache: 'no-store' });
     if (!r.ok) return false;
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'JARVIS-Device-Agent-Setup.cmd';
+    a.download = 'JARVIS-Setup.exe';
     document.body.appendChild(a);
     a.click();
     a.remove();

@@ -177,12 +177,22 @@ traffic, and its disk is temporary: data in `backend/data` resets on restart.
 ### Control your own PC from the public URL
 
 The easiest way: open **Settings -> Connect your PC** and press **Allow and set up
-this PC**. The browser downloads `JARVIS-Device-Agent-Setup.cmd`. Open that file
-once. It downloads the agent code from this server, installs Python and the PC
-support files into `%LOCALAPPDATA%\JarvisAgent`, starts the agent now and
-registers it to start at every Windows login. The user does not need the JARVIS
+this PC**. The browser downloads `JARVIS-Setup.exe`. Open it and press Yes on the
+Windows prompt. The installer asks for the server URL, your username and your
+password (the main account uses `JARVIS_PASSWORD`). It logs in, downloads the
+agent code from this server, installs Python and the PC support files into
+`%LOCALAPPDATA%\JarvisAgent`, starts the agent now and registers it to start at
+every Windows login. It adds a Start Menu entry and an entry in Add/Remove
+Programs, with an uninstaller that stops the agent and removes the startup
+entry. The password is not saved on the PC. The user does not need the JARVIS
 project or a terminal, and never starts the agent again. When a PC feature is
 used and the PC is offline, JARVIS first asks the user's permission in a dialog.
+
+The installer source is in `installer/` (`jarvis-setup.iss`, `install-agent.ps1`,
+`uninstall-agent.ps1`). Build it with Inno Setup 6:
+`ISCC.exe installer\jarvis-setup.iss`. It writes `backend/static/JARVIS-Setup.exe`,
+which the server serves at `/device/installer.exe`. The old `.cmd` download at
+`/device/setup.cmd` still works.
 
 Every account can use all website features (apps, stats, screen, voice, push to
 talk, notifications) on its own PC.
