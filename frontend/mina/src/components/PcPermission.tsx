@@ -91,6 +91,9 @@ export default function PcPermissionHost() {
             <p className="font-light text-sm leading-relaxed opacity-85 mb-5">
               JARVIS needs the Device Agent on your PC to {reason}. Allow this PC to connect?
             </p>
+            <p className="font-light text-xs leading-relaxed opacity-75 mb-5">
+              The Device Agent is available for Windows only. macOS and Linux are not supported yet.
+            </p>
             <div className="flex flex-wrap gap-3">
               <button type="button" className={primary} onClick={() => { void allow(); }}>Allow</button>
               <button type="button" className={ghost} onClick={() => finish(false)}>Not now</button>

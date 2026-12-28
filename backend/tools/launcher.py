@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -146,6 +147,29 @@ def start_apps():
     return mapping
 
 
+# App names only: letters, digits, spaces and a few marks. A URL, a file
+# path or code text must never be treated as an application name.
+_APP_NAME = re.compile(r"^[\w][\w .+&()\-]{0,79}$")
+
+
+def _matches(name: str, target: str) -> bool:
+    """True when a short app name appears as a whole word in the target."""
+
+    name = (name or "").lower().strip()
+    target = (target or "").lower().strip()
+
+    if not name or not target:
+        return False
+
+    if target in name:
+        return True
+
+    if len(name) < 3:
+        return False
+
+    return re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", target) is not None
+
+
 class WindowsLauncher:
 
     def normalize(self, name: str):
@@ -260,7 +284,7 @@ class WindowsLauncher:
 
                     name = exe.stem.lower()
 
-                    if target == name or target in name or name in target:
+                    if target == name or target in name or _matches(name, target):
                         return str(exe)
 
             except Exception:
@@ -288,7 +312,7 @@ class WindowsLauncher:
 
         for name, app_id in apps.items():
 
-            if name in target:
+            if _matches(name, target):
                 return app_id
 
         return None
@@ -320,6 +344,9 @@ class WindowsLauncher:
     def open(self, app):
 
         app = self.normalize(app)
+
+        if not _APP_NAME.match(app):
+            return False, f"Application '{app}' not found."
 
         restored = self.restore(app)
 
