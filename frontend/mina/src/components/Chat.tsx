@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Download, FileCode, Mic, Send, Square, User } from 'lucide-react';
+import { Bot, Download, FileCode, Globe, Mic, Send, Square, User } from 'lucide-react';
 import { FadeIn } from './ui';
 import { useJarvis } from '../state';
 import { fileHref, imageSrc, saveFile, saveImage, saveTextFile } from '../lib/jarvis';
@@ -104,7 +104,7 @@ function Bubble({ text, prompt, onAnswer }: { text: string; prompt?: string; onA
 }
 
 export default function Chat() {
-  const { messages, send, toggleMic, stop, status, streaming, model } = useJarvis();
+  const { messages, send, toggleMic, stop, status, streaming, model, webSearch, toggleWebSearch } = useJarvis();
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.parentElement?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [messages, status]);
@@ -150,6 +150,7 @@ export default function Chat() {
             <div ref={end} />
           </div>
           <div className="flex items-center gap-3 p-4 border-t border-[#D7E2EA]/20">
+            <button onClick={toggleWebSearch} aria-label="Search the web" aria-pressed={webSearch} title={webSearch ? 'Web search is on for every message' : 'Turn on web search for your next message'} className={`shrink-0 flex items-center gap-1.5 rounded-full border-2 px-3 h-10 text-[10px] uppercase tracking-widest cursor-pointer ${webSearch ? 'text-white border-transparent' : 'border-[#D7E2EA]/60 bg-transparent text-[#D7E2EA] hover:bg-[#D7E2EA]/10'}`} style={webSearch ? { background: GRAD } : undefined}><Globe size={14} /> Web</button>
             <input value={text} aria-label="Message Jarvis" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} placeholder="Message Jarvis..." className="flex-1 min-w-0 bg-[#D7E2EA]/10 rounded-full px-5 py-3 outline-none placeholder:text-[#D7E2EA]/70" />
             <button onClick={toggleMic} aria-label="Microphone" aria-pressed={status === 'listening'} className={`w-12 h-12 rounded-full border-2 border-[#D7E2EA] flex items-center justify-center cursor-pointer bg-transparent text-[#D7E2EA] hover:bg-[#D7E2EA]/10 ${status === 'listening' ? 'animate-pulse' : ''}`}><Mic size={18} /></button>
             {streaming ? (

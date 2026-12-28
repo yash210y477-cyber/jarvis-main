@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 import main as app_module
 from config.settings import settings
-from web_research import endless_search, jina_reader, research_agent
+from web_research import jina_reader, jina_search, research_agent
 from web_research.source_manager import SourceManager
 
 
@@ -25,24 +25,23 @@ class FakeResponse:
 @pytest.fixture()
 def search_key(monkeypatch):
     monkeypatch.setattr(settings, "WEB_SEARCH_ENABLED", True)
-    monkeypatch.setattr(settings, "ENDLESS_SEARCH_KEY", "esk_test")
-    monkeypatch.setattr(settings, "JINA_API_KEY", "")
-    monkeypatch.setattr(settings, "ENDLESS_SEARCH_URL", "https://api.endless.sbs/search")
+    monkeypatch.setattr(settings, "JINA_API_KEY", "jina_test")
+    monkeypatch.setattr(settings, "JINA_SEARCH_URL", "https://s.jina.ai/search")
     monkeypatch.setattr(settings, "JINA_READER_URL", "https://r.jina.ai")
 
 
 def test_search_needs_a_key_and_sends_the_query(monkeypatch):
 
     monkeypatch.setattr(settings, "WEB_SEARCH_ENABLED", True)
-    monkeypatch.setattr(settings, "ENDLESS_SEARCH_KEY", "")
+    monkeypatch.setattr(settings, "JINA_API_KEY", "")
 
     called = []
-    monkeypatch.setattr(endless_search.requests, "get", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(jina_search.requests, "post", lambda *a, **k: called.append(1))
 
-    missing = endless_search.search("latest moon mission")
+    missing = jina_search.search("latest moon mission")
 
     assert missing["success"] is False
-    assert "ENDLESS_SEARCH_KEY" in missing["error"]
+    assert "JINA_API_KEY" in missing["error"]
     assert called == []
 
 
@@ -50,18 +49,18 @@ def test_search_cleans_results_and_skips_bad_links(search_key, monkeypatch):
 
     calls = []
 
-    def fake_get(url, params=None, headers=None, timeout=None):
-        calls.append({"url": url, "params": params, "headers": headers})
-        return FakeResponse(200, {"results": [
-            {"title": "  Chandrayaan   4 ", "url": "https://isro.gov.in/c4", "content": " ISRO  plans "},
-            {"title": "Duplicate", "url": "https://isro.gov.in/c4", "content": "again"},
-            {"title": "No link", "url": "", "content": "skip"},
-            {"title": "Other", "url": "https://example.com/news", "content": "More news"},
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls.append({"url": url, "json": json, "headers": headers})
+        return FakeResponse(200, {"data": [
+            {"title": "  Chandrayaan   4 ", "url": "https://isro.gov.in/c4", "description": " ISRO  plans ", "content": "  Full text  "},
+            {"title": "Duplicate", "url": "https://isro.gov.in/c4", "description": "again"},
+            {"title": "No link", "url": "", "description": "skip"},
+            {"title": "Other", "url": "https://example.com/news", "description": "More news"},
         ]})
 
-    monkeypatch.setattr(endless_search.requests, "get", fake_get)
+    monkeypatch.setattr(jina_search.requests, "post", fake_post)
 
-    found = endless_search.search("chandrayaan 4 launch", limit=4)
+    found = jina_search.search("chandrayaan 4 launch", limit=4)
 
     assert found["success"] is True
     assert [item["url"] for item in found["results"]] == [
@@ -70,26 +69,27 @@ def test_search_cleans_results_and_skips_bad_links(search_key, monkeypatch):
     ]
     assert found["results"][0]["title"] == "Chandrayaan 4"
     assert found["results"][0]["snippet"] == "ISRO plans"
-    assert calls[0]["params"] == {"q": "chandrayaan 4 launch", "format": "json"}
-    assert calls[0]["headers"]["X-API-Key"] == "esk_test"
+    assert found["results"][0]["content"] == "Full text"
+    assert calls[0]["url"] == "https://s.jina.ai/search"
+    assert calls[0]["json"] == {"q": "chandrayaan 4 launch", "num": 4}
+    assert calls[0]["headers"]["Authorization"] == "Bearer jina_test"
 
 
 def test_search_reports_key_and_limit_errors(search_key, monkeypatch):
 
     monkeypatch.setattr(
-        endless_search.requests, "get", lambda *a, **k: FakeResponse(401)
+        jina_search.requests, "post", lambda *a, **k: FakeResponse(401)
     )
-    assert "API key" in endless_search.search("hello world")["error"]
+    assert "API key" in jina_search.search("hello world")["error"]
 
     monkeypatch.setattr(
-        endless_search.requests, "get", lambda *a, **k: FakeResponse(429)
+        jina_search.requests, "post", lambda *a, **k: FakeResponse(429)
     )
-    assert "limit" in endless_search.search("hello world")["error"].lower()
+    assert "limit" in jina_search.search("hello world")["error"].lower()
 
 
 def test_jina_reader_returns_clean_text_and_uses_the_key(search_key, monkeypatch):
 
-    monkeypatch.setattr(settings, "JINA_API_KEY", "jina_test")
     calls = []
 
     def fake_get(url, headers=None, timeout=None):
@@ -132,14 +132,14 @@ def test_sources_are_numbered_once_and_cut_to_budget():
     assert manager.citation_text().splitlines()[0] == "[1] Page A - https://example.com/a#part"
 
 
-def test_research_uses_search_and_reader_together(search_key, monkeypatch):
+def test_research_reads_only_pages_without_content(search_key, monkeypatch):
 
-    monkeypatch.setattr(endless_search, "search", lambda query, limit=5: {
+    monkeypatch.setattr(jina_search, "search", lambda query, limit=5: {
         "success": True,
         "query": query,
         "results": [
-            {"title": "One", "url": "https://one.example/a", "snippet": "first snippet"},
-            {"title": "Two", "url": "https://two.example/b", "snippet": "second snippet"},
+            {"title": "One", "url": "https://one.example/a", "snippet": "first snippet", "content": "Search gave the page text"},
+            {"title": "Two", "url": "https://two.example/b", "snippet": "second snippet", "content": ""},
         ],
     })
 
@@ -155,21 +155,23 @@ def test_research_uses_search_and_reader_together(search_key, monkeypatch):
 
     assert result["success"] is True
     assert [item["id"] for item in result["sources"]] == [1, 2]
-    assert sorted(read) == ["https://one.example/a", "https://two.example/b"]
+    assert read == ["https://two.example/b"]
     assert "[1] One" in result["context"]
-    assert "Full text of https://one.example/a" in result["context"]
+    assert "Search gave the page text" in result["context"]
+    assert "Full text of https://two.example/b" in result["context"]
     assert "Sources" not in result  # the caller adds the answer and the citation list
 
 
 def test_research_reports_missing_key(monkeypatch):
 
     monkeypatch.setattr(settings, "WEB_SEARCH_ENABLED", True)
-    monkeypatch.setattr(settings, "ENDLESS_SEARCH_KEY", "")
+    monkeypatch.setattr(settings, "JINA_API_KEY", "")
 
     result = research_agent.research("latest news")
 
     assert result["success"] is False
-    assert "ENDLESS_SEARCH_KEY" in result["error"]
+    assert "JINA_API_KEY" in result["error"]
+    assert research_agent.available() is False
 
 
 def test_research_endpoint_needs_login_and_returns_sources(monkeypatch):

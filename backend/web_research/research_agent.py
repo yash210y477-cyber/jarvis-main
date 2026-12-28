@@ -1,4 +1,4 @@
-"""One web research run: Endless Search -> Jina Reader -> numbered sources.
+"""One web research run: Jina Search -> Jina Reader -> numbered sources.
 
 The result has no AI answer in it. The caller passes "context" to the existing
 LLM (browser chat with the user's key, or local Ollama on the server), so no
@@ -9,7 +9,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 from config.settings import settings
-from web_research import endless_search, jina_reader
+from web_research import jina_reader, jina_search
 from web_research.source_manager import SourceManager
 
 
@@ -20,9 +20,9 @@ MAX_PAGES = 3
 
 
 def available() -> bool:
-    """True when web research is on and the search key is set."""
+    """True when web research is on and the Jina API key is set."""
 
-    return bool(settings.WEB_SEARCH_ENABLED and settings.ENDLESS_SEARCH_KEY)
+    return bool(settings.WEB_SEARCH_ENABLED and settings.JINA_API_KEY)
 
 
 def research(query: str, max_sources: int = MAX_PAGES) -> dict:
@@ -39,10 +39,10 @@ def research(query: str, max_sources: int = MAX_PAGES) -> dict:
             "error": "Web research is turned off (WEB_SEARCH_ENABLED).",
         }
 
-    if not settings.ENDLESS_SEARCH_KEY:
+    if not settings.JINA_API_KEY:
         return {
             "success": False,
-            "error": "Web research needs ENDLESS_SEARCH_KEY on the server.",
+            "error": "Web research needs JINA_API_KEY on the server.",
         }
 
     try:
@@ -50,7 +50,7 @@ def research(query: str, max_sources: int = MAX_PAGES) -> dict:
     except (TypeError, ValueError):
         pages = MAX_PAGES
 
-    found = endless_search.search(query, limit=MAX_RESULTS)
+    found = jina_search.search(query, limit=MAX_RESULTS)
 
     if not found.get("success"):
         return {
@@ -60,15 +60,19 @@ def research(query: str, max_sources: int = MAX_PAGES) -> dict:
         }
 
     manager = SourceManager()
+    needs_read = []
 
     for item in found.get("results") or []:
         manager.add(
             item.get("title") or "",
             item.get("url") or "",
             snippet=item.get("snippet") or "",
+            content=item.get("content") or "",
         )
+        if not item.get("content") and item.get("url"):
+            needs_read.append(item["url"])
 
-    urls = [source["url"] for source in manager.sources()[:pages]]
+    urls = needs_read[:pages]
 
     if urls:
         try:

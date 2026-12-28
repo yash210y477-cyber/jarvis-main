@@ -31,6 +31,7 @@ type Ctx = {
   voiceReplies: boolean; setVoiceReplies: (v: boolean) => void;
   userName: string; username: string; authed: boolean; owner: boolean; logout: () => void;
   source: Source | null; chooseSource: (s: Source) => void;
+  webSearch: boolean; toggleWebSearch: () => void;
   replyLanguage: ReplyLanguage; chooseReplyLanguage: (l: ReplyLanguage) => void;
   localModel: string; chooseLocalModel: (m: string) => void;
   provider: ProviderId; chooseProvider: (p: ProviderId) => void;
@@ -95,6 +96,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     try { return JSON.parse(localStorage.getItem('jarvis_models') || '{}') || {}; } catch { return {}; }
   });
   const [onlineAuto, setOnlineAuto] = useState(() => readStore('jarvis_online_auto', '') === '1');
+  const [webSearch, setWebSearch] = useState(() => readStore('jarvis_web_search', '') === '1');
   const [streaming, setStreaming] = useState(false);
 
   const rec = useRef<any>(null);
@@ -495,7 +497,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     // Live web research: the server searches and reads pages, then the AI answers with sources.
     let researchBlock = '';
     let researchSources: ResearchSource[] = [];
-    if (needsWebResearch(t)) {
+    if (webSearch || needsWebResearch(t)) {
       try {
         const research = await webResearch(t, ctrl.signal);
         if (research?.success && research.context && research.sources?.length) {
@@ -650,7 +652,8 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     <C.Provider value={{
       messages, status, model: modelLabel,
       voiceReplies, setVoiceReplies, userName, username, authed, owner, logout,
-      source, chooseSource, replyLanguage, chooseReplyLanguage, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
+      source, chooseSource, webSearch, toggleWebSearch: () => setWebSearch((on) => { writeStore('jarvis_web_search', on ? '' : '1'); return !on; }),
+      replyLanguage, chooseReplyLanguage, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
       streaming, stop, send, toggleMic, jarvisSays, openConversation, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },
     }}>
       {children}

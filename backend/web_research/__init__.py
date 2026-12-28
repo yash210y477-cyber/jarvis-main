@@ -1,1 +1,1 @@
-"""Live web research: Endless Search finds pages, Jina Reader reads them."""
+"""Live web research: Jina Search finds pages, Jina Reader reads them."""

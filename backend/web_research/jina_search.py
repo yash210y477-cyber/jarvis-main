@@ -1,8 +1,8 @@
-"""Endless Search client (private SearXNG search with a free API key).
+"""Jina Search client: finds web pages with one Jina API key.
 
-Get a free key at https://search.endless.sbs and set ENDLESS_SEARCH_KEY.
-One request is one GET to https://api.endless.sbs/search?q=...&format=json
-with the X-API-Key header. The free plan allows 100 calls a day.
+One request is a POST to https://s.jina.ai/search with {"q": ..., "num": ...}
+and the Authorization: Bearer JINA_API_KEY header. The same JINA_API_KEY is
+used for Jina Search and Jina Reader.
 """
 
 import logging
@@ -14,16 +14,16 @@ from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT = 15
+TIMEOUT = 20
 
 
 def available() -> bool:
-    """True when web search is on and an Endless Search key is set."""
+    """True when web search is on and a Jina API key is set."""
 
     return bool(
         settings.WEB_SEARCH_ENABLED
-        and settings.ENDLESS_SEARCH_KEY
-        and settings.ENDLESS_SEARCH_URL
+        and settings.JINA_API_KEY
+        and settings.JINA_SEARCH_URL
     )
 
 
@@ -32,9 +32,9 @@ def _clean(text, limit: int) -> str:
 
 
 def search(query: str, limit: int = 5, news: bool = False) -> dict:
-    """Search the web with Endless Search.
+    """Search the web with Jina Search.
 
-    Returns {"success": True, "query": ..., "results": [{title, url, snippet}]}
+    Returns {"success": True, "query": ..., "results": [{title, url, snippet, content}]}
     or {"success": False, "error": ...}.
     """
 
@@ -49,54 +49,55 @@ def search(query: str, limit: int = 5, news: bool = False) -> dict:
             "error": "Web search is turned off (WEB_SEARCH_ENABLED).",
         }
 
-    if not settings.ENDLESS_SEARCH_KEY:
+    if not settings.JINA_API_KEY:
         return {
             "success": False,
-            "error": "Web search needs ENDLESS_SEARCH_KEY on the server.",
+            "error": "Web search needs JINA_API_KEY on the server.",
         }
 
     count = max(1, min(int(limit or 5), 10))
-    params = {"q": query, "format": "json"}
-    if news:
-        params["categories"] = "news"
     headers = {
-        "X-API-Key": settings.ENDLESS_SEARCH_KEY,
+        "Authorization": f"Bearer {settings.JINA_API_KEY}",
         "Accept": "application/json",
+        "Content-Type": "application/json",
     }
+    body = {"q": query, "num": count}
+    if news:
+        body["tbs"] = "qdr:d"
 
     try:
-        response = requests.get(
-            settings.ENDLESS_SEARCH_URL,
-            params=params,
+        response = requests.post(
+            settings.JINA_SEARCH_URL,
+            json=body,
             headers=headers,
             timeout=TIMEOUT,
         )
     except requests.RequestException as error:
-        logger.info("Endless Search did not answer: %s", error)
-        return {"success": False, "error": "Could not reach Endless Search."}
+        logger.info("Jina Search did not answer: %s", error)
+        return {"success": False, "error": "Could not reach Jina Search."}
 
     if response.status_code in (401, 403):
         return {
             "success": False,
-            "error": "Endless Search refused the API key. Check ENDLESS_SEARCH_KEY.",
+            "error": "Jina Search refused the API key. Check JINA_API_KEY.",
         }
     if response.status_code == 429:
         return {
             "success": False,
-            "error": "Endless Search daily limit reached. Try again later.",
+            "error": "Jina Search rate limit reached. Try again in a minute.",
         }
     if response.status_code >= 400:
         return {
             "success": False,
-            "error": f"Endless Search failed ({response.status_code}).",
+            "error": f"Jina Search failed ({response.status_code}).",
         }
 
     try:
         payload = response.json()
     except ValueError:
-        return {"success": False, "error": "Endless Search returned a bad reply."}
+        return {"success": False, "error": "Jina Search returned a bad reply."}
 
-    items = payload.get("results") if isinstance(payload, dict) else None
+    items = payload.get("data") if isinstance(payload, dict) else None
 
     results = []
     seen = set()
@@ -113,7 +114,8 @@ def search(query: str, limit: int = 5, news: bool = False) -> dict:
         results.append({
             "title": _clean(item.get("title"), 200) or url,
             "url": url,
-            "snippet": _clean(item.get("content") or item.get("snippet"), 400),
+            "snippet": _clean(item.get("description") or item.get("snippet"), 400),
+            "content": str(item.get("content") or "").strip(),
         })
 
         if len(results) >= count:

@@ -213,21 +213,19 @@ pages and gives the existing LLM the facts with numbered sources. No AI key is
 needed on the server: the browser chat uses the user's own key, and the local
 Ollama model writes the reply on the server.
 
-- **Endless Search** finds the pages. Make a free key at
-  <https://search.endless.sbs> and set `ENDLESS_SEARCH_KEY`. The free plan
-  allows 100 searches a day and is advertised for prototypes and personal
-  projects; check the terms for public production use.
-- **Jina Reader** turns each page into clean Markdown. It works without a key
-  (about 20 reads a minute). Set `JINA_API_KEY` for higher limits.
+- **Jina Search** finds the pages and **Jina Reader** reads any page that needs
+  more text. One key from <https://jina.ai/api-key/> runs both; set
+  `JINA_API_KEY` (the free key gives 10M tokens).
 - `WEB_SEARCH_ENABLED=true` turns the feature on. It is on by default; with no
-  `ENDLESS_SEARCH_KEY` it stays off and chat works as before.
+  `JINA_API_KEY` it stays off and chat works as before.
 
-The modules live in `backend/web_research/`: `endless_search.py`,
+The modules live in `backend/web_research/`: `jina_search.py`,
 `jina_reader.py`, `source_manager.py` and `research_agent.py`. `POST /research`
 with `{"query": "..."}` returns the numbered sources and their page text. The
 browser chat calls it for research questions and shows the source links under
 the answer, the server agent has a `web_research` tool, and server chat uses
-it for research tasks.
+it for research tasks. In the chat box, the **Web** button turns web search on
+for every message, even when the message has no research words.
 
 ## Deploy (frontend)
 
