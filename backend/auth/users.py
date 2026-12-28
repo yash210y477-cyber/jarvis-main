@@ -16,7 +16,8 @@ from memory import db
 from memory.storage import data_dir
 
 
-SESSION_DAYS = 30
+# A login lasts 48 hours. After that the user must log in again.
+SESSION_DAYS = 2
 PBKDF2_ROUNDS = 200_000
 
 # 2-30 characters: letters, numbers, space, dot, underscore, hyphen.
@@ -319,7 +320,11 @@ def create_session(username: str, scope: str = "") -> str:
     conn = _connection()
 
     try:
-        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
+        # Drop expired sessions and old sessions longer than the 48-hour limit.
+        conn.execute(
+            "DELETE FROM sessions WHERE expires_at < ? OR expires_at > ?",
+            (now, now + SESSION_DAYS * 86400),
+        )
         conn.execute(
             "INSERT INTO sessions (token, username, scope, expires_at) VALUES (?, ?, ?, ?)",
             (token, username, scope, now + SESSION_DAYS * 86400),

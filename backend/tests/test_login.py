@@ -387,3 +387,37 @@ def test_device_setup_script_uses_a_device_token(monkeypatch):
         assert status["device"]["name"] == "SetupPC"
 
     assert member.get("/device/status").json()["online"] is False
+
+
+def test_login_session_lasts_48_hours(monkeypatch):
+
+    from auth import users
+
+    assert users.SESSION_DAYS == 2
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    browser = fresh_client()
+    username = name("expiry")
+
+    started = time.time()
+    response = browser.post("/auth/register", json={"username": username, "password": "secret123"})
+    assert response.status_code == 200
+
+    cookie = response.headers.get("set-cookie", "")
+    assert f"Max-Age={48 * 3600}" in cookie
+
+    login = browser.post("/auth/login", json={"username": username, "password": "secret123"})
+    assert login.status_code == 200
+    token = browser.cookies.get("jarvis_session")
+
+    conn = users._connection()
+    try:
+        row = conn.execute(
+            "SELECT expires_at FROM sessions WHERE token = ?", (token,)
+        ).fetchone()
+    finally:
+        conn.close()
+
+    assert row is not None
+    assert 48 * 3600 - 60 < row["expires_at"] - started <= 48 * 3600 + 60
