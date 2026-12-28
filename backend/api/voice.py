@@ -19,6 +19,22 @@ from voice.engine import VoiceEngine
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+# If the speech service drops one voice, try a close backup in the same
+# language and gender before giving up on the server voice.
+VOICE_FALLBACKS = {
+    "en-US-AndrewMultilingualNeural": ("en-US-GuyNeural", "en-IN-PrabhatNeural"),
+    "en-IN-PrabhatNeural": ("en-US-AndrewMultilingualNeural", "en-US-GuyNeural"),
+    "en-GB-RyanNeural": ("en-US-GuyNeural", "en-US-AndrewMultilingualNeural"),
+    "en-IN-NeerjaNeural": ("en-US-JennyNeural", "en-US-AriaNeural"),
+    "en-US-JennyNeural": ("en-US-AriaNeural", "en-IN-NeerjaNeural"),
+    "en-US-AriaNeural": ("en-US-JennyNeural", "en-IN-NeerjaNeural"),
+    "hi-IN-MadhurNeural": ("hi-IN-SwaraNeural",),
+    "hi-IN-SwaraNeural": ("hi-IN-MadhurNeural",),
+}
+VOICE_DOWN_SECONDS = 600
+VOICE_ATTEMPT_TIMEOUT = 8.0
+_VOICE_DOWN = {}
+
 voice = VoiceEngine()
 command = CommandController()
 
@@ -63,51 +79,103 @@ async def _render_audio(path: Path, text: str, voice_name: str) -> None:
     await communicate.save(str(path))
 
 
+def _piece_path(text: str, voice_name: str) -> Path:
+    """Cache path for one line in one voice."""
+
+    key = hashlib.md5(f"{voice_name}:{text}".encode("utf-8")).hexdigest()
+
+    return _cache_folder() / f"{key}.mp3"
+
+
+def _voice_order(voice_name: str) -> list[str]:
+    """Chosen voice first, then backups. A voice that just failed waits."""
+
+    now = time.time()
+    backups = [
+        name
+        for name in VOICE_FALLBACKS.get(voice_name, ())
+        if _VOICE_DOWN.get(name, 0) < now
+    ]
+
+    if _VOICE_DOWN.get(voice_name, 0) >= now:
+        return backups + [voice_name]
+
+    return [voice_name] + backups
+
+
+def _render_voice(path: Path, text: str, voice_name: str):
+    """Make one MP3 in one voice; returns the error, or None on success."""
+
+    failure = None
+
+    for attempt in range(2):
+
+        temp = path.with_name(f"{path.stem}.{uuid.uuid4().hex}.tmp")
+
+        try:
+
+            asyncio.run(
+                asyncio.wait_for(
+                    _render_audio(temp, text, voice_name),
+                    timeout=VOICE_ATTEMPT_TIMEOUT,
+                )
+            )
+
+            if temp.is_file() and temp.stat().st_size >= 1024:
+
+                os.replace(temp, path)
+                return None
+
+            failure = RuntimeError("The speech service sent no audio.")
+
+        except Exception as error:
+
+            failure = error
+
+        finally:
+
+            temp.unlink(missing_ok=True)
+
+        logger.info(
+            "Voice audio attempt %s for %s failed: %s",
+            attempt + 1,
+            voice_name,
+            failure,
+        )
+
+        if attempt == 0:
+            time.sleep(0.4)
+
+    return failure
+
+
 def _mp3_piece(text: str, voice_name: str) -> bytes:
     """The MP3 for one line in one voice, made once and kept."""
 
-    key = hashlib.md5(f"{voice_name}:{text}".encode("utf-8")).hexdigest()
-    path = _cache_folder() / f"{key}.mp3"
+    failure = None
 
-    if not path.is_file() or path.stat().st_size < 1024:
+    for candidate in _voice_order(voice_name):
 
-        failure = None
+        path = _piece_path(text, candidate)
 
-        # The speech service sometimes drops a request; retry with a short
-        # pause so a busy moment does not fail the whole reply.
-        for attempt in range(3):
+        if path.is_file() and path.stat().st_size >= 1024:
+            return path.read_bytes()
 
-            temp = path.with_name(f"{key}.{uuid.uuid4().hex}.tmp")
+        failure = _render_voice(path, text, candidate)
 
-            try:
+        if failure is None:
 
-                asyncio.run(_render_audio(temp, text, voice_name))
+            if candidate != voice_name:
+                _VOICE_DOWN[voice_name] = time.time() + VOICE_DOWN_SECONDS
+                logger.info(
+                    "Voice %s is not answering; using %s for now.",
+                    voice_name,
+                    candidate,
+                )
 
-                if temp.is_file() and temp.stat().st_size >= 1024:
+            return path.read_bytes()
 
-                    os.replace(temp, path)
-                    failure = None
-                    break
-
-                failure = RuntimeError("The speech service sent no audio.")
-
-            except Exception as error:
-
-                failure = error
-
-            finally:
-
-                temp.unlink(missing_ok=True)
-
-            logger.info("Voice audio attempt %s failed: %s", attempt + 1, failure)
-
-            if attempt < 2:
-                time.sleep(0.4 * (attempt + 1))
-
-        if failure is not None:
-            raise failure
-
-    return path.read_bytes()
+    raise failure or RuntimeError("The speech service sent no audio.")
 
 
 @router.post("/voice")
@@ -217,12 +285,13 @@ def voice_audio(data: dict):
 
     except Exception as error:
 
-        return JSONResponse(
-            status_code=502,
-            content={
-                "success": False,
-                "error": f"Could not make the voice audio: {error}",
-            },
+        # No server voice right now: answer with a quiet 204 so the page
+        # switches to the browser voice without a failed request (no 502).
+        logger.warning("Voice audio unavailable: %s", error)
+
+        return Response(
+            status_code=204,
+            headers={"X-Voice-Fallback": "browser"},
         )
 
     return Response(
