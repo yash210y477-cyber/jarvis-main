@@ -6,6 +6,7 @@ used for Jina Search and Jina Reader.
 """
 
 import logging
+import time
 
 import requests
 
@@ -14,7 +15,8 @@ from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT = 20
+TIMEOUT = 25
+ATTEMPTS = 2
 
 
 def available() -> bool:
@@ -60,20 +62,29 @@ def search(query: str, limit: int = 5, news: bool = False) -> dict:
         "Authorization": f"Bearer {settings.JINA_API_KEY}",
         "Accept": "application/json",
         "Content-Type": "application/json",
+        # Snippets only, without crawling every result page. This keeps the
+        # search fast; the reader then fetches only the top pages it needs.
+        "X-Respond-With": "no-content",
     }
     body = {"q": query, "num": count}
     if news:
         body["tbs"] = "qdr:d"
 
-    try:
-        response = requests.post(
-            settings.JINA_SEARCH_URL,
-            json=body,
-            headers=headers,
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as error:
-        logger.info("Jina Search did not answer: %s", error)
+    response = None
+    for attempt in range(ATTEMPTS):
+        try:
+            response = requests.post(
+                settings.JINA_SEARCH_URL,
+                json=body,
+                headers=headers,
+                timeout=TIMEOUT,
+            )
+            break
+        except requests.RequestException as error:
+            logger.info("Jina Search did not answer: %s", error)
+            if attempt + 1 < ATTEMPTS:
+                time.sleep(1.5)
+    if response is None:
         return {"success": False, "error": "Could not reach Jina Search."}
 
     if response.status_code in (401, 403):

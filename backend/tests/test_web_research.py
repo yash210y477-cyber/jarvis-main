@@ -73,6 +73,35 @@ def test_search_cleans_results_and_skips_bad_links(search_key, monkeypatch):
     assert calls[0]["url"] == "https://s.jina.ai/search"
     assert calls[0]["json"] == {"q": "chandrayaan 4 launch", "num": 4}
     assert calls[0]["headers"]["Authorization"] == "Bearer jina_test"
+    assert calls[0]["headers"]["X-Respond-With"] == "no-content"
+
+
+def test_search_retries_once_after_a_network_error(search_key, monkeypatch):
+
+    import requests as real_requests
+
+    attempts = []
+
+    def flaky_post(url, json=None, headers=None, timeout=None):
+        attempts.append(timeout)
+        if len(attempts) == 1:
+            raise real_requests.Timeout("slow")
+        return FakeResponse(200, {"data": [
+            {"title": "One", "url": "https://one.example/a", "description": "ok"},
+        ]})
+
+    monkeypatch.setattr(jina_search.requests, "post", flaky_post)
+    monkeypatch.setattr(jina_search.time, "sleep", lambda seconds: None)
+
+    found = jina_search.search("retry question")
+
+    assert found["success"] is True
+    assert len(attempts) == 2
+
+    monkeypatch.setattr(jina_search.requests, "post", lambda *a, **k: (_ for _ in ()).throw(real_requests.ConnectionError("down")))
+    down = jina_search.search("retry question two")
+    assert down["success"] is False
+    assert "Could not reach Jina Search" in down["error"]
 
 
 def test_search_reports_key_and_limit_errors(search_key, monkeypatch):
