@@ -204,6 +204,62 @@ def test_research_endpoint_needs_login_and_returns_sources(monkeypatch):
     ).status_code == 400
 
 
+def test_research_caches_the_same_question_for_a_short_time(search_key, monkeypatch):
+
+    research_agent.clear_cache()
+    calls = []
+
+    def fake_search(query, limit=5):
+        calls.append(query)
+        return {
+            "success": True,
+            "query": query,
+            "results": [
+                {"title": "One", "url": "https://one.example/a", "snippet": "first", "content": "Search text"},
+            ],
+        }
+
+    monkeypatch.setattr(jina_search, "search", fake_search)
+    monkeypatch.setattr(jina_reader, "read", lambda *a, **k: {"success": False})
+
+    first = research_agent.research("cache test question")
+    second = research_agent.research("  Cache   Test Question  ")
+
+    assert first["success"] is True
+    assert second["success"] is True
+    assert len(calls) == 1
+
+    # Callers get their own copy, so a change in one reply cannot spoil the cache.
+    first["sources"].clear()
+    assert research_agent.research("cache test question")["sources"][0]["url"] == "https://one.example/a"
+    research_agent.clear_cache()
+
+
+def test_research_endpoint_has_a_per_user_rate_limit(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+    monkeypatch.setattr(app_module, "_RESEARCH_CALLS", {})
+    monkeypatch.setattr(research_agent, "research", lambda query: {
+        "success": True,
+        "query": query,
+        "sources": [{"id": 1, "title": "One", "url": "https://example.com", "snippet": ""}],
+        "context": "text",
+        "citations": "[1] One",
+    })
+
+    for _ in range(app_module.RESEARCH_LIMIT):
+        ok = client.post("/research", json={"query": "news"}, auth=("owner", "open-sesame"))
+        assert ok.status_code == 200
+
+    blocked = client.post("/research", json={"query": "news"}, auth=("owner", "open-sesame"))
+    assert blocked.status_code == 429
+    assert "Too many web searches" in blocked.json()["detail"]
+
+    # Another account has its own limit.
+    other = client.post("/research", json={"query": "news"}, auth=("member", "open-sesame"))
+    assert other.status_code == 200
+
+
 def test_web_research_tool_runs_on_the_server():
 
     from remote.device_bridge import device_tool

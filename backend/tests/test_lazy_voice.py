@@ -15,8 +15,11 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 def _run(code: str) -> str:
+    # Some Python builds (for example the standalone embeddable package) do not
+    # add the current folder to sys.path for -c, so add it in the child process.
+    child = f"import sys; sys.path.insert(0, {str(BACKEND)!r}); " + code
     finished = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-c", child],
         cwd=str(BACKEND),
         capture_output=True,
         text=True,

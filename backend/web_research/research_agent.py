@@ -5,7 +5,10 @@ LLM (browser chat with the user's key, or local Ollama on the server), so no
 new LLM integration is needed.
 """
 
+import copy
 import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from config.settings import settings
@@ -17,6 +20,36 @@ logger = logging.getLogger(__name__)
 
 MAX_RESULTS = 5
 MAX_PAGES = 3
+
+# Short cache: the same question within 5 minutes reuses the last research run.
+CACHE_TTL = 300
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _cache_get(key):
+    with _CACHE_LOCK:
+        item = _CACHE.get(key)
+        if not item:
+            return None
+        stamp, value = item
+        if time.time() - stamp > CACHE_TTL:
+            _CACHE.pop(key, None)
+            return None
+        return copy.deepcopy(value)
+
+
+def _cache_put(key, value) -> None:
+    with _CACHE_LOCK:
+        if len(_CACHE) >= 100:
+            oldest = min(_CACHE, key=lambda item: _CACHE[item][0])
+            _CACHE.pop(oldest, None)
+        _CACHE[key] = (time.time(), copy.deepcopy(value))
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
 
 
 def available() -> bool:
@@ -49,6 +82,11 @@ def research(query: str, max_sources: int = MAX_PAGES) -> dict:
         pages = max(0, min(int(max_sources), MAX_PAGES))
     except (TypeError, ValueError):
         pages = MAX_PAGES
+
+    cache_key = (query.lower(), pages)
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
 
     found = jina_search.search(query, limit=MAX_RESULTS)
 
@@ -97,10 +135,12 @@ def research(query: str, max_sources: int = MAX_PAGES) -> dict:
             "error": "No web sources were found.",
         }
 
-    return {
+    result = {
         "success": True,
         "query": query,
         "sources": manager.sources(),
         "context": manager.context(),
         "citations": manager.citation_text(),
     }
+    _cache_put(cache_key, result)
+    return result

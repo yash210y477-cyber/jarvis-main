@@ -6,6 +6,8 @@ import platform
 import re
 import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import psutil
@@ -708,8 +710,30 @@ def command(data: dict):
         }
 
 
+# Simple brake on web research: 12 searches per account per minute.
+RESEARCH_LIMIT = 12
+RESEARCH_WINDOW = 60
+_RESEARCH_CALLS = {}
+_RESEARCH_LOCK = threading.Lock()
+
+
+def _allow_research(who: str) -> bool:
+    now = time.time()
+    with _RESEARCH_LOCK:
+        recent = [
+            stamp for stamp in _RESEARCH_CALLS.get(who, [])
+            if now - stamp < RESEARCH_WINDOW
+        ]
+        if len(recent) >= RESEARCH_LIMIT:
+            _RESEARCH_CALLS[who] = recent
+            return False
+        recent.append(now)
+        _RESEARCH_CALLS[who] = recent
+        return True
+
+
 @app.post("/research")
-def web_research_route(data: dict):
+def web_research_route(data: dict, request: Request):
     """Live web research for the browser chat: search, read pages, list sources."""
 
     from web_research import research_agent
@@ -718,6 +742,14 @@ def web_research_route(data: dict):
 
     if not query:
         raise HTTPException(status_code=400, detail="query is required")
+
+    found = identity_from_request(request)
+    who = found[0] if found else (request.client.host if request.client else "unknown")
+    if not _allow_research(who):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many web searches. Wait a minute and try again.",
+        )
 
     return research_agent.research(query)
 

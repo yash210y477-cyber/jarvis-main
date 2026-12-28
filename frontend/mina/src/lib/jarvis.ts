@@ -231,7 +231,11 @@ export async function webResearch(query: string, signal?: AbortSignal): Promise<
       signal,
       cache: 'no-store',
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      const d = await r.json().catch(() => null);
+      const detail = typeof d?.detail === 'string' ? d.detail : typeof d?.error === 'string' ? d.error : '';
+      return { success: false, error: detail || `Web search failed (${r.status}).` };
+    }
     return await r.json();
   } catch (error: any) {
     if (error?.name === 'AbortError') throw error;
