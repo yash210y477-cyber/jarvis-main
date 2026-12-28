@@ -133,6 +133,65 @@ def test_chunks_keep_all_words_and_short_text_whole():
     assert all(len(part) <= 80 for part in parts)
 
 
+def test_falling_voice_uses_the_backup_voice_and_remembers(monkeypatch, tmp_path):
+
+    from api import voice as voice_api
+
+    monkeypatch.setattr(voice_api, "_cache_folder", lambda: tmp_path)
+    monkeypatch.setattr(voice_api, "_VOICE_DOWN", {})
+    monkeypatch.setattr(voice_api.time, "sleep", lambda seconds: None)
+
+    calls = []
+
+    async def fake_render(path, text, voice_name):
+        calls.append(voice_name)
+        if voice_name == "en-US-AndrewMultilingualNeural":
+            raise RuntimeError("No audio was received.")
+        path.write_bytes(b"ID3" + b"0" * 1200)
+
+    monkeypatch.setattr(voice_api, "_render_audio", fake_render)
+
+    first = voice_api._mp3_piece("Hello fallback.", "en-US-AndrewMultilingualNeural")
+
+    assert len(first) > 1024
+    assert calls[0] == "en-US-AndrewMultilingualNeural"
+    assert "en-US-GuyNeural" in calls
+    assert voice_api._VOICE_DOWN["en-US-AndrewMultilingualNeural"] > 0
+
+    # The next line goes to the working voice at once, without the slow retry.
+    calls.clear()
+    voice_api._mp3_piece("A second line after the failure.", "en-US-AndrewMultilingualNeural")
+
+    assert calls == ["en-US-GuyNeural"]
+
+
+def test_audio_endpoint_returns_quiet_204_when_no_voice_works(monkeypatch, tmp_path):
+
+    from fastapi.testclient import TestClient
+
+    import main as app_module
+    from api import voice as voice_api
+
+    client = TestClient(app_module.app)
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "")
+    monkeypatch.setattr(voice_api, "_cache_folder", lambda: tmp_path)
+    monkeypatch.setattr(voice_api, "_VOICE_DOWN", {})
+    monkeypatch.setattr(voice_api.time, "sleep", lambda seconds: None)
+
+    async def broken_render(path, text, voice_name):
+        raise RuntimeError("No audio was received.")
+
+    monkeypatch.setattr(voice_api, "_render_audio", broken_render)
+
+    response = client.post(
+        "/voice/audio",
+        json={"text": "This one cannot be spoken by the server.", "voice": "en-US-JennyNeural"},
+    )
+
+    assert response.status_code == 204
+    assert response.headers.get("x-voice-fallback") == "browser"
+
+
 def test_audio_endpoint_refuses_empty_text(monkeypatch):
 
     from fastapi.testclient import TestClient
