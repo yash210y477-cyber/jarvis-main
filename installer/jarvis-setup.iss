@@ -16,6 +16,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 OutputDir=..\backend\static
 OutputBaseFilename=JARVIS-Setup
+SetupIconFile=..\frontend\mina\public\favicon.ico
+UninstallDisplayIcon={app}\JARVIS-Setup.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -28,9 +30,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Files]
 Source: "install-agent.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-agent.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\frontend\mina\public\favicon.ico"; DestDir: "{app}"; DestName: "JARVIS-Setup.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\JARVIS-Setup.ico"
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-agent.ps1"""; Flags: runhidden; RunOnceId: "StopJarvisAgent"
