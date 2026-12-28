@@ -196,6 +196,11 @@ function DeviceAgent() {
       <span className="text-[11px] normal-case tracking-normal opacity-75">
         Apps and PC stats run on your own Windows PC. Start the device agent on your PC to connect it.
       </span>
+      {/Android|iPhone|iPad|iPod|Mobile/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent) && (
+        <span className="text-[11px] normal-case tracking-normal rounded-2xl border border-[#D9963A]/40 bg-[#D9963A]/10 p-3 opacity-90">
+          On this phone or tablet, PC features (opening or closing apps, PC stats, volume, screen and PC speaker) do not work. Chat, web search, memory and pictures work here. Use a Windows PC for PC control.
+        </span>
+      )}
       <span className="text-[11px] normal-case tracking-normal flex items-center gap-2">
         <span className="inline-block w-2 h-2 rounded-full" style={{ background: online ? '#4ADE80' : paused ? '#FBBF24' : '#F87171' }} />
         {status === null ? 'Checking device status…' : online ? `Device online${status.device?.name ? `: ${status.device.name}` : ''}` : paused ? 'Agent paused' : 'Device offline'}

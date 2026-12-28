@@ -555,6 +555,10 @@ export async function streamOnline(opts: {
       if (text) opts.onDelta(text);
       const blocked = obj?.promptFeedback?.blockReason;
       if (blocked) throw new AIError(`Gemini blocked this prompt (${blocked}).`, 'Try a different question.');
+      const stop = obj?.candidates?.[0]?.finishReason;
+      if (typeof stop === 'string' && /SAFETY|BLOCKLIST|PROHIBITED|RECITATION|SPII/i.test(stop)) {
+        throw new AIError(`Gemini blocked this reply (${stop}).`, 'Try asking in a different way.');
+      }
     });
     return;
   }
@@ -597,7 +601,12 @@ export async function streamOnline(opts: {
     let obj: any;
     try { obj = JSON.parse(data); } catch { return; }
     if (obj?.error) throw new AIError(`${providerInfo(opts.provider).name} error: ${hideKey(String(obj.error.message || ''), key).slice(0, 160)}`);
-    const piece = obj?.choices?.[0]?.delta?.content;
+    const choice = obj?.choices?.[0];
+    const stop = choice?.finish_reason;
+    if (stop === 'content_filter') {
+      throw new AIError(`${providerInfo(opts.provider).name} blocked this reply (content filter).`, 'Try asking in a different way.');
+    }
+    const piece = choice?.delta?.content;
     if (typeof piece === 'string' && piece) opts.onDelta(piece);
   });
 }

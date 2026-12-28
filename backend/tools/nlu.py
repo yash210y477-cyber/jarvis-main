@@ -18,8 +18,10 @@ OPEN_EXTRA = {"kholna", "kholo."}
 
 CLOSE_WORDS = {"close", "quit", "exit", "kill", "band", "hata", "hatao", "off"}
 
+# Note: "google" is not a verb here. It is the site name, so "google pe weather
+# search karo" finds Google as the site and "weather" as the query.
 SEARCH_WORDS = {
-    "search", "find", "lookup", "look", "google", "dhundo", "dhoondo", "dhunde",
+    "search", "find", "lookup", "look", "dhundo", "dhoondo", "dhunde",
     "khojo", "khoj", "chaan", "chhan", "browse",
 }
 
@@ -286,6 +288,11 @@ def interpret(message: str):
         query = phrase or "songs"
 
         return {"tool": "search_site", "arguments": {"query": query, "site": site}}
+
+    # ---- "google weather" with no search verb still means search Google --
+    if site == "google" and phrase and not action_words:
+
+        return {"tool": "search_site", "arguments": {"query": phrase, "site": "google"}}
 
     # ---- close first: "spotify band karo" -----------------------------
     if action_words & CLOSE_WORDS:

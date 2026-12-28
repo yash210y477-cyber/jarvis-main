@@ -7,6 +7,8 @@ const ghost = 'rounded-full border-2 border-[#D7E2EA] text-[#D7E2EA] font-medium
 
 type Stage = 'ask' | 'setup' | 'failed';
 
+const isPhone = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
 export default function PcPermissionHost() {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -72,7 +74,18 @@ export default function PcPermissionHost() {
         style={{ background: '#0C0C0C' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {stage === 'ask' && (
+        {stage === 'ask' && (isPhone() ? (
+          <>
+            <h3 className="font-black uppercase tracking-tight text-2xl mb-2">PC features need a Windows PC</h3>
+            <p className="font-light text-sm leading-relaxed opacity-85 mb-5">
+              You are on a phone or tablet, so JARVIS cannot {reason} here. Opening and closing apps, PC stats, volume, screen and the PC speaker need the Device Agent on a Windows PC.
+              Chat, web search, memory and pictures work on this device.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className={ghost} onClick={() => finish(false)}>Close</button>
+            </div>
+          </>
+        ) : (
           <>
             <h3 className="font-black uppercase tracking-tight text-2xl mb-2">Allow JARVIS on this PC?</h3>
             <p className="font-light text-sm leading-relaxed opacity-85 mb-5">
@@ -83,7 +96,7 @@ export default function PcPermissionHost() {
               <button type="button" className={ghost} onClick={() => finish(false)}>Not now</button>
             </div>
           </>
-        )}
+        ))}
         {stage === 'setup' && (
           <>
             <h3 className="font-black uppercase tracking-tight text-2xl mb-2">One step on this PC</h3>

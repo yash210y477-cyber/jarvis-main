@@ -36,3 +36,21 @@ def test_playback_words_need_a_media_sentence():
     # Alone they are the whole request, so they still work.
     assert nlu.interpret("ruk jao")["arguments"]["action"] == "play_pause"
     assert nlu.interpret("skip")["arguments"]["action"] == "next"
+
+
+def test_google_and_hindi_hinglish_commands():
+    assert nlu.interpret("Chrome kholo") == {"tool": "open_app", "arguments": {"app_name": "chrome"}}
+    assert nlu.interpret("open YouTube") == {"tool": "open_site", "arguments": {"name": "youtube"}}
+    assert nlu.interpret("google pe weather search karo") == {
+        "tool": "search_site",
+        "arguments": {"query": "weather", "site": "google"},
+    }
+    assert nlu.interpret("google weather") == {
+        "tool": "search_site",
+        "arguments": {"query": "weather", "site": "google"},
+    }
+    assert nlu.interpret("search python list on google") == {
+        "tool": "search_site",
+        "arguments": {"query": "python list", "site": "google"},
+    }
+    assert nlu.interpret("chrome band karo") == {"tool": "close_app", "arguments": {"app_name": "chrome"}}

@@ -128,8 +128,9 @@ def test_image_sentences_reach_the_tool():
 
     assert nlu.interpret("draw a dragon")["tool"] == "generate_image"
 
-    # Searching the web for a picture is not drawing one.
-    assert nlu.interpret("search image on google") is None
+    # Searching the web for a picture is not drawing one: it is a web search.
+    web_search = nlu.interpret("search image on google")
+    assert web_search == {"tool": "search_site", "arguments": {"query": "image", "site": "google"}}
 
 
 def test_model_picker_maps_to_a_provider():
