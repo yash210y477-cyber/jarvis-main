@@ -167,6 +167,9 @@ def _matches(name: str, target: str) -> bool:
     if len(name) < 3:
         return False
 
+    if name not in target:
+        return False
+
     return re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", target) is not None
 
 
@@ -270,8 +273,22 @@ class WindowsLauncher:
         return None
 
     def search_program_files(self, app):
+        """Look for an exe in the likely Program Files folders, with limits.
+
+        A full recursive scan of Program Files takes over 30 seconds on a
+        normal PC. Unknown names must fail fast, so the search stays shallow
+        (four folder levels), skips package folders and stops after a cap.
+        """
 
         target = app.lower()
+        skip = {
+            "windowsapps", "common files", "node_modules", ".git", "package cache",
+            "windows defender", "windows defender advanced threat protection",
+            "dotnet", "reference assemblies", "windows kits", "windows nt",
+            "internet explorer", "windows media player", "msbuild", "nuget",
+            "windows security", "windows mail", "modifiablewindowsapps",
+        }
+        checked = 0
 
         for root in PROGRAM_DIRS:
 
@@ -280,12 +297,31 @@ class WindowsLauncher:
 
             try:
 
-                for exe in root.rglob("*.exe"):
+                for dirpath, dirnames, filenames in os.walk(root):
 
-                    name = exe.stem.lower()
+                    depth = len(Path(dirpath).relative_to(root).parts)
 
-                    if target == name or target in name or _matches(name, target):
-                        return str(exe)
+                    if depth >= 3:
+                        dirnames[:] = []
+                    else:
+                        dirnames[:] = [
+                            d for d in dirnames if d.lower() not in skip
+                        ]
+
+                    for filename in filenames:
+
+                        if not filename.lower().endswith(".exe"):
+                            continue
+
+                        checked += 1
+
+                        if checked > 6000:
+                            return None
+
+                        name = Path(filename).stem.lower()
+
+                        if target == name or target in name or _matches(name, target):
+                            return str(Path(dirpath) / filename)
 
             except Exception:
                 pass
