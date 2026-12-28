@@ -268,11 +268,25 @@ def _screen_watch(payload):
     return {"success": False, "error": "Unknown screen watch action."}
 
 
+_cpu_ready = False
+
+
 def _stats(payload=None):
+
+    global _cpu_ready
 
     import psutil
 
-    cpu = psutil.cpu_percent(interval=0.2)
+    # First call takes a short sample; later calls answer at once.
+    if _cpu_ready:
+
+        cpu = psutil.cpu_percent(interval=None)
+
+    else:
+
+        cpu = psutil.cpu_percent(interval=0.1)
+
+        _cpu_ready = True
 
     memory = psutil.virtual_memory()
 
@@ -303,7 +317,7 @@ def _system_info(payload=None):
     stats = _stats()
 
     try:
-        socket.create_connection(("8.8.8.8", 53), timeout=2)
+        socket.create_connection(("8.8.8.8", 53), timeout=1)
         network = "Online"
     except Exception:
         network = "Offline"

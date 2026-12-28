@@ -16,7 +16,7 @@ def system_status():
 
     battery = psutil.sensors_battery()
 
-    cpu = psutil.cpu_percent(interval=0.5)
+    cpu = psutil.cpu_percent(interval=0.2)
 
     cpu = round(cpu)
     ram = round(memory.percent)

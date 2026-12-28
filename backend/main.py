@@ -195,7 +195,7 @@ async def security_headers(request, call_next):
             "max-age=31536000; includeSubDomains"
         )
 
-    if request.url.path.startswith(("/auth/", "/memory", "/chats", "/voice")):
+    if request.url.path.startswith(("/auth/", "/memory", "/chats", "/voice", "/device/", "/stats", "/system-info")):
         response.headers["Cache-Control"] = "no-store"
 
     return response
@@ -264,7 +264,7 @@ def network_state() -> str:
 
     try:
 
-        socket.create_connection(("8.8.8.8", 53), timeout=2)
+        socket.create_connection(("8.8.8.8", 53), timeout=1)
 
         return "Online"
 

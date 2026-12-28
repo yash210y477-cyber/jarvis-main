@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePolling } from '../lib/usePolling';
 import type { LucideIcon } from 'lucide-react';
 import { Globe, Code2, FolderOpen, Terminal, Calculator, Settings, Cpu, MemoryStick, HardDrive, Wifi, Mic, MessageCircle, Send } from 'lucide-react';
@@ -24,12 +24,18 @@ export default function Dashboard() {
   const [stats, setStats] = useState<Stats>({ cpu: 0, memory: 0, storage: 0 });
   const [demo, setDemo] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
-  // One load on mount and on tab focus; no timer polling.
-  usePolling(async () => {
+  const load = async () => {
     const s = await getStats();
     if (s) { setStats(s); setDemo(false); }
     else { setDemo(true); setOnline(navigator.onLine); }
-  });
+  };
+  // Load on mount and tab focus, and refresh every 5s while the tab is visible,
+  // so the numbers appear as soon as the PC or the server wakes up.
+  usePolling(load);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
   const rows: [string, string, number, LucideIcon][] = [
     ['CPU Usage', `${stats.cpu}%`, stats.cpu, Cpu], ['Memory', `${stats.memory}%`, stats.memory, MemoryStick],
     ['Storage', `${stats.storage}%`, stats.storage, HardDrive], ['Network', online ? 'Online' : 'Offline', online ? 100 : 0, Wifi],

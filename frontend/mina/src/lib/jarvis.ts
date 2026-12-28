@@ -209,7 +209,7 @@ export async function launchApp(app: string): Promise<string> {
 }
 export async function getStats(): Promise<Stats | null> {
   try {
-    const r = await fetch(`${API}/stats`);
+    const r = await fetch(`${API}/stats`, { cache: 'no-store' });
     if (!r.ok) return null;
     const d = await r.json();
     return typeof d?.cpu === 'number' ? d : null;
