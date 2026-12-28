@@ -268,25 +268,13 @@ def _screen_watch(payload):
     return {"success": False, "error": "Unknown screen watch action."}
 
 
-_cpu_ready = False
-
-
 def _stats(payload=None):
-
-    global _cpu_ready
 
     import psutil
 
-    # First call takes a short sample; later calls answer at once.
-    if _cpu_ready:
-
-        cpu = psutil.cpu_percent(interval=None)
-
-    else:
-
-        cpu = psutil.cpu_percent(interval=0.1)
-
-        _cpu_ready = True
+    # Always take a short sample. A no-interval call right after another one
+    # returns 0, which made the dashboard show "CPU 0%" all the time.
+    cpu = psutil.cpu_percent(interval=0.15)
 
     memory = psutil.virtual_memory()
 
