@@ -317,21 +317,65 @@ export function stopSpeaking() {
 // engine), skip it for two minutes and use the browser voice. After that,
 // try the server voice again so one short failure does not last all day.
 let voiceAudioOffUntil = 0;
+
+// Long replies are spoken as short lines. The first line starts playing
+// while the next one is still being made, so the server never gets one
+// slow request for the whole answer.
+function speechChunks(text: string, limit = 220): string[] {
+  const words = (part: string): string[] => {
+    const out: string[] = []; let line = '';
+    for (const w of part.split(/\s+/)) {
+      if (line && (line.length + 1 + w.length) > limit) { out.push(line); line = w; }
+      else line = line ? `${line} ${w}` : w;
+    }
+    if (line) out.push(line);
+    return out;
+  };
+  const parts = text.split(/(?<=[.!?।])\s+/).flatMap((s) => s.length > limit ? words(s) : [s]).filter(Boolean);
+  const out: string[] = []; let cur = '';
+  for (const p of parts) {
+    if (cur && (cur.length + 1 + p.length) > limit) { out.push(cur); cur = p; }
+    else cur = cur ? `${cur} ${p}` : p;
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [text];
+}
+
 async function playVoiceAudio(text: string, voice: string, t = token, set?: (on: boolean) => void): Promise<boolean> {
   if (Date.now() < voiceAudioOffUntil) return false;
-  try {
-    const r = await fetch(`${API}/voice/audio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify({ text, voice }) });
-    if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) { voiceAudioOffUntil = Date.now() + 120000; return false; }
-    const url = URL.createObjectURL(await r.blob());
-    if (t !== token) { URL.revokeObjectURL(url); return true; }
+  const chunks = speechChunks(text);
+  const fetchLine = async (chunk: string): Promise<string | null> => {
+    try {
+      const r = await fetch(`${API}/voice/audio`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify({ text: chunk, voice }) });
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) return null;
+      return URL.createObjectURL(await r.blob());
+    } catch { return null; }
+  };
+  const first = await fetchLine(chunks[0]);
+  if (!first) { voiceAudioOffUntil = Date.now() + 120000; return false; }
+  if (t !== token) { URL.revokeObjectURL(first); return true; }
+  // Start making line 2 while line 1 plays.
+  let nextLine: Promise<string | null> | null = chunks.length > 1 ? fetchLine(chunks[1]) : null;
+  const playLine = (url: string, index: number) => {
+    if (t !== token) { URL.revokeObjectURL(url); return; }
     const audio = new Audio(url);
     currentAudio = audio;
-    const done = () => { if (currentAudio === audio) currentAudio = null; URL.revokeObjectURL(url); set?.(false); };
-    audio.onended = done;
-    audio.onerror = done;
-    await audio.play();
-    return true;
-  } catch { return false; }
+    const clean = () => { if (currentAudio === audio) currentAudio = null; URL.revokeObjectURL(url); };
+    audio.onended = () => {
+      clean();
+      if (index + 1 >= chunks.length) { set?.(false); return; }
+      const making = nextLine || fetchLine(chunks[index + 1]);
+      nextLine = index + 2 < chunks.length ? fetchLine(chunks[index + 2]) : null;
+      making.then((next) => {
+        if (!next) { voiceAudioOffUntil = Date.now() + 120000; set?.(false); return; }
+        playLine(next, index + 1);
+      });
+    };
+    audio.onerror = () => { clean(); voiceAudioOffUntil = Date.now() + 120000; set?.(false); };
+    audio.play().catch(() => { clean(); set?.(false); });
+  };
+  playLine(first, 0);
+  return true;
 }
 
 // Last resort: the browser voice, pitched by the accent of the picked voice.

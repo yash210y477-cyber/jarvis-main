@@ -100,6 +100,78 @@ def clean(text: str) -> str:
     return text.strip(" .\n") or ""
 
 
+SENTENCE_END = re.compile(r"(?<=[.!?\u0964])\s+")
+
+
+def chunks(text: str, limit: int = 220) -> list[str]:
+    """Split cleaned text into short lines, so speech stays quick and safe."""
+
+    text = re.sub(r"\s+", " ", text or "").strip()
+
+    if not text:
+        return []
+
+    if len(text) <= limit:
+        return [text]
+
+    parts: list[str] = []
+
+    for sentence in SENTENCE_END.split(text):
+
+        sentence = sentence.strip()
+
+        if not sentence:
+            continue
+
+        if len(sentence) <= limit:
+            parts.append(sentence)
+            continue
+
+        line = ""
+
+        for word in sentence.split(" "):
+
+            while len(word) > limit:
+
+                if line:
+                    parts.append(line)
+                    line = ""
+
+                parts.append(word[:limit])
+                word = word[limit:]
+
+            if line and len(line) + 1 + len(word) > limit:
+
+                parts.append(line)
+                line = word
+
+            else:
+
+                line = f"{line} {word}".strip()
+
+        if line:
+            parts.append(line)
+
+    merged: list[str] = []
+    current = ""
+
+    for part in parts:
+
+        if current and len(current) + 1 + len(part) > limit:
+
+            merged.append(current)
+            current = part
+
+        else:
+
+            current = f"{current} {part}".strip()
+
+    if current:
+        merged.append(current)
+
+    return merged
+
+
 def _word_to_devanagari(word: str) -> str:
     lowered = word.lower()
     known = WORDS.get(lowered)

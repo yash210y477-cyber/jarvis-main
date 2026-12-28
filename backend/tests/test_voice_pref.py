@@ -90,6 +90,49 @@ def test_audio_endpoint_speaks_in_the_picked_voice(monkeypatch):
     assert "Hello there" in asked["text"]
 
 
+def test_long_text_is_made_as_short_lines(monkeypatch):
+
+    from fastapi.testclient import TestClient
+
+    import main as app_module
+    from api import voice as voice_api
+    from voice import speech
+
+    client = TestClient(app_module.app)
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "")
+
+    text = " ".join(f"This is sentence number {n} of a long reply." for n in range(1, 15))
+    asked = []
+
+    def fake_piece(chunk, voice_name):
+        asked.append(chunk)
+        return b"ID3" + b"0" * 1200
+
+    monkeypatch.setattr(voice_api, "_mp3_piece", fake_piece)
+
+    response = client.post("/voice/audio", json={"text": text, "voice": "default"})
+
+    assert response.status_code == 200
+    assert len(asked) > 1
+    assert all(len(chunk) <= 220 for chunk in asked)
+    assert len(response.content) == len(asked) * 1203
+
+
+def test_chunks_keep_all_words_and_short_text_whole():
+
+    from voice import speech
+
+    assert speech.chunks("Hello there.") == ["Hello there."]
+    assert speech.chunks("   ") == []
+
+    long_text = "One two three. " * 60
+    parts = speech.chunks(long_text, limit=80)
+
+    assert len(parts) > 1
+    assert " ".join(parts).split() == long_text.split()
+    assert all(len(part) <= 80 for part in parts)
+
+
 def test_audio_endpoint_refuses_empty_text(monkeypatch):
 
     from fastapi.testclient import TestClient

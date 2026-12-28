@@ -121,6 +121,16 @@ class Storage:
 
             self.conn.execute(statement)
 
+        # Tables made by an older version can miss a column the code now
+        # reads or writes. Add it once so old accounts keep working.
+        for table, column, rule in db.CLOUD_COLUMNS:
+
+            if column not in self.columns(table):
+
+                self.conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN {column} {rule}"
+                )
+
         for field in PROFILE_FIELDS:
 
             self.conn.execute(

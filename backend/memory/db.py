@@ -12,6 +12,20 @@ import threading
 
 # Table names that hold one account's data.
 TABLES = ("profile", "facts", "messages", "notes", "summaries", "meta", "chats")
+# Columns added after the first cloud tables went live. An older account
+# table gets these with ALTER TABLE on its next start.
+CLOUD_COLUMNS = (
+    ("profile", "value", "TEXT"),
+    ("facts", "value", "TEXT NOT NULL"),
+    ("messages", "created_at", "DOUBLE NOT NULL DEFAULT 0"),
+    ("messages", "chat_id", "BIGINT NULL"),
+    ("notes", "text", "TEXT NOT NULL"),
+    ("summaries", "message_count", "BIGINT NOT NULL DEFAULT 0"),
+    ("meta", "value", "TEXT NOT NULL"),
+    ("chats", "title", "VARCHAR(191) NOT NULL DEFAULT ''"),
+    ("chats", "created_at", "DOUBLE NOT NULL DEFAULT 0"),
+    ("chats", "updated_at", "DOUBLE NOT NULL DEFAULT 0"),
+)
 _TABLE_RE = re.compile(r"\b(" + "|".join(TABLES) + r")\b")
 _PLACEHOLDER = re.compile(r"\?")
 _KEY_WORD = re.compile(

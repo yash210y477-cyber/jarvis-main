@@ -96,6 +96,21 @@ def test_schema_keeps_primary_key_and_uses_the_prefix():
     assert "`key` VARCHAR(191) PRIMARY KEY" in db.translate(statements[5], prefix)
 
 
+def test_old_cloud_tables_get_missing_columns_added():
+
+    prefix = db.table_prefix("alice_12345678")
+    columns = {(table, column) for table, column, _ in db.CLOUD_COLUMNS}
+
+    for needed in (("messages", "created_at"), ("messages", "chat_id"), ("chats", "updated_at")):
+        assert needed in columns
+
+    for table, column, rule in db.CLOUD_COLUMNS:
+
+        sql = db.translate(f"ALTER TABLE {table} ADD COLUMN {column} {rule}", prefix)
+
+        assert sql.startswith(f"ALTER TABLE {prefix}{table} ADD COLUMN {column} ")
+
+
 def test_auth_tables_are_created_for_tidb_too():
 
     from auth import users

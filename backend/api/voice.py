@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
+import logging
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from voice import preference, speech
 from voice.engine import VoiceEngine
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 voice = VoiceEngine()
 command = CommandController()
@@ -70,8 +73,9 @@ def _mp3_piece(text: str, voice_name: str) -> bytes:
 
         failure = None
 
-        # The speech service sometimes drops a request; one retry is enough.
-        for _ in range(3):
+        # The speech service sometimes drops a request; retry with a short
+        # pause so a busy moment does not fail the whole reply.
+        for attempt in range(3):
 
             temp = path.with_name(f"{key}.{uuid.uuid4().hex}.tmp")
 
@@ -94,6 +98,11 @@ def _mp3_piece(text: str, voice_name: str) -> bytes:
             finally:
 
                 temp.unlink(missing_ok=True)
+
+            logger.info("Voice audio attempt %s failed: %s", attempt + 1, failure)
+
+            if attempt < 2:
+                time.sleep(0.4 * (attempt + 1))
 
         if failure is not None:
             raise failure
@@ -192,10 +201,18 @@ def voice_audio(data: dict):
             content={"success": False, "error": "Nothing to say."},
         )
 
+    # Long replies are made as short cached lines. One slow or dropped line
+    # then means a short retry, not a failed 30-second request.
+    short_pieces = [
+        (voice_name, short)
+        for voice_name, line in pieces
+        for short in speech.chunks(line)
+    ]
+
     try:
 
         audio = b"".join(
-            _mp3_piece(chunk, voice_name) for voice_name, chunk in pieces
+            _mp3_piece(chunk, voice_name) for voice_name, chunk in short_pieces
         )
 
     except Exception as error:
