@@ -240,14 +240,20 @@ export async function webResearch(query: string, signal?: AbortSignal): Promise<
 }
 
 // Is this account's own PC connected through the device agent?
-export type DeviceStatus = { online: boolean; device: { name?: string; platform?: string }; connected_at: number | null };
+export type DeviceStatus = { online: boolean; paused?: boolean; device: { name?: string; platform?: string }; connected_at: number | null };
 export async function getDeviceStatus(): Promise<DeviceStatus | null> {
   try {
     const r = await fetch(`${API}/device/status`, { cache: 'no-store' });
     if (!r.ok) return null;
     const d = await r.json();
-    return { online: !!d.online, device: d.device ?? {}, connected_at: d.connected_at ?? null };
+    return { online: !!d.online, paused: !!d.paused, device: d.device ?? {}, connected_at: d.connected_at ?? null };
   } catch { return null; }
+}
+
+/** Pause or resume this account's PC agent from the website. */
+export async function setDevicePaused(paused: boolean) {
+  try { return await post('/device/pause', { paused }); }
+  catch { return { success: false, error: 'Backend is not running.' }; }
 }
 
 // One-click Windows installer: asks for JARVIS login, then starts the agent

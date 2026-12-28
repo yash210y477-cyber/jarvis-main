@@ -6,7 +6,7 @@ import { useJarvis } from '../state';
 import AIPanel from './AIPanel';
 
 import { API } from '../config';
-import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, getDeviceStatus, downloadDeviceSetup, type ChatSummary, type LanguageOption, type MemoryFact, type Voice, type DeviceStatus } from '../lib/jarvis';
+import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, getDeviceStatus, setDevicePaused, downloadDeviceSetup, type ChatSummary, type LanguageOption, type MemoryFact, type Voice, type DeviceStatus } from '../lib/jarvis';
 
 const Head = ({ children }: { children: ReactNode }) => (
   <FadeIn><h2 className="hero-heading font-black uppercase leading-none tracking-tight text-center mb-10 sm:mb-14" style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>{children}</h2></FadeIn>
@@ -155,7 +155,20 @@ function DeviceAgent() {
   const [status, setStatus] = useState<DeviceStatus | null>(null);
   const [copied, setCopied] = useState(false);
   const [setupNote, setSetupNote] = useState('');
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const [pauseNote, setPauseNote] = useState('');
   const load = async () => setStatus(await getDeviceStatus());
+  const togglePause = async () => {
+    if (pauseBusy) return;
+    setPauseBusy(true);
+    const next = !status?.paused;
+    const d = await setDevicePaused(next);
+    setPauseBusy(false);
+    setPauseNote(d?.success
+      ? (next ? 'Agent paused. It will stay paused until you resume it here.' : 'Agent resumed. It will reconnect in a few seconds.')
+      : (d?.error || 'Could not change the agent state.'));
+    if (d?.success) window.setTimeout(() => { void load(); }, 1500);
+  };
   usePolling(load);
   useEffect(() => {
     if (status?.online) return;
@@ -176,6 +189,7 @@ function DeviceAgent() {
       : 'Could not make the setup file. Use the command below.');
   };
   const online = !!status?.online;
+  const paused = !!status?.paused;
   return (
     <div className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base border-t border-[#D7E2EA]/15 pt-4">
       Connect your PC
@@ -183,12 +197,18 @@ function DeviceAgent() {
         Apps and PC stats run on your own Windows PC. Start the device agent on your PC to connect it.
       </span>
       <span className="text-[11px] normal-case tracking-normal flex items-center gap-2">
-        <span className="inline-block w-2 h-2 rounded-full" style={{ background: online ? '#4ADE80' : '#F87171' }} />
-        {status === null ? 'Checking device status…' : online ? `Device online${status.device?.name ? `: ${status.device.name}` : ''}` : 'Device offline'}
+        <span className="inline-block w-2 h-2 rounded-full" style={{ background: online ? '#4ADE80' : paused ? '#FBBF24' : '#F87171' }} />
+        {status === null ? 'Checking device status…' : online ? `Device online${status.device?.name ? `: ${status.device.name}` : ''}` : paused ? 'Agent paused' : 'Device offline'}
       </span>
       <div className="flex flex-wrap gap-3 items-center">
         <button type="button" className={ghost + ' !border-[#A8651F]'} onClick={() => { void setup(); }}>Allow and set up this PC</button>
+        {(online || paused) && (
+          <button type="button" className={ghost} disabled={pauseBusy} onClick={() => { void togglePause(); }}>
+            {paused ? 'Resume agent' : 'Pause agent'}
+          </button>
+        )}
       </div>
+      {pauseNote && <span className="text-[11px] normal-case tracking-normal opacity-75">{pauseNote}</span>}
       {setupNote && <span className="text-[11px] normal-case tracking-normal opacity-75">{setupNote}</span>}
       <div className="flex flex-wrap gap-3 items-center">
         <code className="flex-1 min-w-0 break-all bg-[#D7E2EA]/10 rounded-2xl px-4 py-2 text-[11px] normal-case tracking-normal">{command}</code>

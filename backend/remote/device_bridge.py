@@ -68,6 +68,9 @@ class DeviceBridge:
         # call id -> (scope, future)
         self._pending = {}
 
+        # accounts whose PC agent is paused from the website
+        self._paused = set()
+
     def online(self, scope=None) -> bool:
 
         key = _scope_of(scope)
@@ -89,6 +92,58 @@ class DeviceBridge:
                 "device": dict(link["device"]) if link else {},
                 "connected_at": link["connected_at"] if link else None,
             }
+
+    def paused(self, scope=None) -> bool:
+
+        key = _scope_of(scope)
+
+        with self._lock:
+
+            return key in self._paused
+
+    def set_paused(self, on: bool, scope=None) -> None:
+        """Pause or resume an account's PC agent. Pausing drops its link."""
+
+        key = _scope_of(scope)
+        link = None
+        pending = []
+
+        with self._lock:
+
+            if on:
+
+                self._paused.add(key)
+                link = self._links.pop(key, None)
+
+                if link is not None:
+
+                    for call_id, (call_scope, future) in list(self._pending.items()):
+
+                        if call_scope == key:
+
+                            self._pending.pop(call_id, None)
+                            pending.append(future)
+            else:
+
+                self._paused.discard(key)
+
+        for future in pending:
+
+            if not future.done():
+
+                future.cancel()
+
+        if link is not None:
+
+            try:
+
+                asyncio.run_coroutine_threadsafe(
+                    link["ws"].close(code=1008), link["loop"]
+                )
+
+            except Exception:
+
+                pass
 
     def attach(self, websocket, loop, scope="") -> None:
 

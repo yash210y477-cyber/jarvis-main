@@ -548,7 +548,7 @@ async def run(server, password="", username="", token=""):
 
         await asyncio.sleep(backoff)
 
-        backoff = min(backoff * 2, 30)
+        backoff = min(backoff * 2, 8)
 
 
 def main():

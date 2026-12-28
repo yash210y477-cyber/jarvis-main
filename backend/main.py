@@ -285,7 +285,22 @@ def health():
 def device_status():
     """Whether the user's own PC is connected to run local actions."""
 
-    return {"success": True, **BRIDGE.info()}
+    return {"success": True, **BRIDGE.info(), "paused": BRIDGE.paused()}
+
+
+@app.post("/device/pause")
+def device_pause(data: dict, request: Request):
+    """Pause or resume this account's PC agent from the website."""
+
+    found = identity_from_request(request)
+
+    if found is None:
+        raise HTTPException(status_code=401, detail="Login required.")
+
+    username, scope = found
+    on = bool(data.get("paused", True))
+    BRIDGE.set_paused(on, scope)
+    return {"success": True, "online": BRIDGE.online(scope), "paused": on}
 
 
 def _ps_quote(value: str) -> str:
@@ -1177,6 +1192,13 @@ async def device_socket(websocket: WebSocket):
             scope = users.scope_for(username)
 
     if scope is None:
+        await websocket.close(code=1008)
+        return
+
+    # The website can pause the agent for this account.
+    if BRIDGE.paused(scope):
+        await websocket.accept()
+        await websocket.send_json({"status": "paused"})
         await websocket.close(code=1008)
         return
 

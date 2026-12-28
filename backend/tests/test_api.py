@@ -291,6 +291,35 @@ def test_device_agent_needs_the_password_and_marks_the_pc_online(monkeypatch):
     assert BRIDGE.online() is False
 
 
+def test_device_agent_can_be_paused_and_resumed_from_the_website(monkeypatch):
+
+    from remote.device_bridge import BRIDGE
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+    auth = ("jarvis", "open-sesame")
+
+    assert client.post("/device/pause", json={"paused": True}).status_code == 401
+
+    pause = client.post("/device/pause", json={"paused": True}, auth=auth)
+    assert pause.status_code == 200
+    assert pause.json()["paused"] is True
+
+    # A paused agent is refused until the website resumes it.
+    with client.websocket_connect("/device/ws?password=open-sesame") as websocket:
+        assert websocket.receive_json() == {"status": "paused"}
+    status = client.get("/device/status", auth=auth).json()
+    assert status["online"] is False
+    assert status["paused"] is True
+
+    resume = client.post("/device/pause", json={"paused": False}, auth=auth)
+    assert resume.status_code == 200
+    assert client.get("/device/status", auth=auth).json()["paused"] is False
+
+    with client.websocket_connect("/device/ws?password=open-sesame") as websocket:
+        assert websocket.receive_json() == {"status": "ready"}
+        assert client.get("/device/status", auth=auth).json()["online"] is True
+
+
 def test_pc_tools_run_on_the_connected_device(monkeypatch):
 
     from remote.device_bridge import BRIDGE, device_tool
