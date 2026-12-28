@@ -99,7 +99,16 @@ class DeviceBridge:
 
         with self._lock:
 
-            return key in self._paused
+            if key in self._paused:
+                return True
+
+        # The switch is saved in the database, so a server restart or sleep
+        # keeps the agent paused until the website resumes it.
+        try:
+            from auth import users
+            return users.device_paused(key)
+        except Exception:
+            return False
 
     def set_paused(self, on: bool, scope=None) -> None:
         """Pause or resume an account's PC agent. Pausing drops its link."""
@@ -107,6 +116,12 @@ class DeviceBridge:
         key = _scope_of(scope)
         link = None
         pending = []
+
+        try:
+            from auth import users
+            users.set_device_paused(key, on)
+        except Exception:
+            pass
 
         with self._lock:
 

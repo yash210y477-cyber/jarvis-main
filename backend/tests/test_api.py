@@ -304,6 +304,13 @@ def test_device_agent_can_be_paused_and_resumed_from_the_website(monkeypatch):
     assert pause.status_code == 200
     assert pause.json()["paused"] is True
 
+    # The pause is saved in the database, so it survives a server restart.
+    from auth import users
+    assert users.device_paused("") is True
+    with BRIDGE._lock:
+        BRIDGE._paused.clear()
+    assert BRIDGE.paused() is True
+
     # A paused agent is refused until the website resumes it.
     with client.websocket_connect("/device/ws?password=open-sesame") as websocket:
         assert websocket.receive_json() == {"status": "paused"}

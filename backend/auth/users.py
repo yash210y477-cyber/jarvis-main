@@ -38,6 +38,9 @@ SCHEMA = (
     "username TEXT PRIMARY KEY COLLATE NOCASE, "
     "salt TEXT NOT NULL, "
     "code_hash TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS device_paused ("
+    "scope TEXT PRIMARY KEY, "
+    "paused INTEGER NOT NULL DEFAULT 0)",
 )
 
 MYSQL_SCHEMA = (
@@ -55,6 +58,9 @@ MYSQL_SCHEMA = (
     "username VARCHAR(64) PRIMARY KEY, "
     "salt VARCHAR(64) NOT NULL, "
     "code_hash VARCHAR(128) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    "CREATE TABLE IF NOT EXISTS device_paused ("
+    "scope VARCHAR(128) PRIMARY KEY, "
+    "paused INT NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 )
 
 
@@ -310,6 +316,43 @@ def verify_user(username: str, password: str) -> bool:
         return False
 
     return hmac.compare_digest(_hash(password, row["salt"]), row["password_hash"])
+
+
+def set_device_paused(scope: str, paused: bool) -> None:
+    """Save the website pause switch for one account's PC agent."""
+
+    key = scope or ""
+
+    conn = _connection()
+
+    try:
+        if paused:
+            conn.execute(
+                "INSERT INTO device_paused (scope, paused) VALUES (?, 1) "
+                "ON CONFLICT(scope) DO UPDATE SET paused = 1",
+                (key,),
+            )
+        else:
+            conn.execute("DELETE FROM device_paused WHERE scope = ?", (key,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def device_paused(scope: str) -> bool:
+    """True while the website has paused this account's PC agent."""
+
+    conn = _connection()
+
+    try:
+        row = conn.execute(
+            "SELECT paused FROM device_paused WHERE scope = ?",
+            (scope or "",),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    return bool(row and row["paused"])
 
 
 def create_session(username: str, scope: str = "") -> str:
