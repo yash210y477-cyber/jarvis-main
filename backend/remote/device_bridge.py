@@ -305,13 +305,15 @@ class DeviceBridge:
 
         except Exception as error:
 
+            detail = str(error).strip() or "no reply from the agent"
+
             return {
 
                 "ok": False,
 
                 "offline": True,
 
-                "error": f"The device agent did not answer ({error}).",
+                "error": f"The device agent did not answer ({detail}).",
             }
 
         if reply.get("ok"):
