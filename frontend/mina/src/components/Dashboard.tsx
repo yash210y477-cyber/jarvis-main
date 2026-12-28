@@ -61,7 +61,7 @@ export default function Dashboard() {
             </FadeIn>
           ))}
         </div>
-        {demo && <p className="text-[#D7E2EA]/50 text-xs text-center uppercase tracking-widest">stats unavailable — backend /stats not connected</p>}
+        {demo && <p className="text-[#D7E2EA]/50 text-xs text-center uppercase tracking-widest">PC stats unavailable — connect the Device agent in Settings</p>}
         <FadeIn>
           <div className={`${card} flex items-center justify-between gap-4`}>
             <div className="flex items-center gap-4">

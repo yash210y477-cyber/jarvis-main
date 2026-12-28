@@ -27,7 +27,7 @@ export type ReplyLanguage = 'auto' | 'english' | 'hinglish';
 type Ctx = {
   messages: Msg[]; status: Status; model: string;
   voiceReplies: boolean; setVoiceReplies: (v: boolean) => void;
-  userName: string; authed: boolean; owner: boolean; logout: () => void;
+  userName: string; username: string; authed: boolean; owner: boolean; logout: () => void;
   source: Source | null; chooseSource: (s: Source) => void;
   replyLanguage: ReplyLanguage; chooseReplyLanguage: (l: ReplyLanguage) => void;
   localModel: string; chooseLocalModel: (m: string) => void;
@@ -71,6 +71,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('idle');
   const [voiceReplies, setVoiceReplies] = useState(true);
   const [userName, setUserName] = useState('');
+  const [username, setUsername] = useState('');
   const [authed, setAuthed] = useState(false);
   const [owner, setOwner] = useState(false);
   const [serverNote, setServerNote] = useState('');
@@ -118,6 +119,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     if (!me) return;
     const name = me.name || me.username || '';
     setUserName(name);
+    setUsername(me.username || '');
     setAuthed(!!me.authed);
     setOwner(!!me.owner);
     setServerVoice(!me.authed || !!me.owner);
@@ -612,7 +614,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   return (
     <C.Provider value={{
       messages, status, model: modelLabel,
-      voiceReplies, setVoiceReplies, userName, authed, owner, logout,
+      voiceReplies, setVoiceReplies, userName, username, authed, owner, logout,
       source, chooseSource, replyLanguage, chooseReplyLanguage, localModel, chooseLocalModel, provider, chooseProvider, onlineModel, chooseOnlineModel,
       streaming, stop, send, toggleMic, jarvisSays, openConversation, serverNote, retryServer: () => { setServerNote(''); void loadSession(); },
     }}>

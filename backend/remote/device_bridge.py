@@ -1,16 +1,21 @@
-"""Link a public JARVIS server to a device agent on the user's own PC.
+"""Link a public JARVIS server to the device agents on the users' own PCs.
 
 The web page talks to the server (Render, VPS). PC-only work - opening apps,
 volume, screenshots, the speaker, push-to-talk, Telegram calls - runs on the
-user's computer through `device_agent.py`, which connects out to the server
+user's own computer through `device_agent.py`, which connects out to the server
 over a WebSocket. Every request from the server is one JSON frame and the
 agent answers with the same `id`.
+
+Each account has its own link: the main account uses the empty scope, a member
+uses their private scope (`users.scope_for(username)`).
 """
 
 import asyncio
 import threading
 import time
 import uuid
+
+from config.caller import user_scope
 
 
 # These tools stay on the server: they need the server's keys, data or files.
@@ -32,7 +37,8 @@ SERVER_TOOLS = {
 
 OFFLINE_ERROR = (
     "Your PC is not connected. Start the device agent on your PC "
-    "(python device_agent.py --server <this URL> --password <your password>)."
+    "(python device_agent.py --server <this URL> --username <your username> "
+    "--password <your password>)."
 )
 
 
@@ -42,67 +48,97 @@ def device_tool(name: str) -> bool:
     return name not in SERVER_TOOLS
 
 
+def _scope_of(scope) -> str:
+    """The requested scope, or the scope of the current request."""
+
+    return (user_scope() if scope is None else scope) or ""
+
+
 class DeviceBridge:
-    """One connected PC agent and the calls waiting for its answers."""
+    """Connected PC agents, one per account scope, and calls waiting for answers."""
 
     def __init__(self):
 
         self._lock = threading.Lock()
 
-        self._ws = None
+        # scope -> {"ws": websocket, "loop": loop, "device": {...}, "connected_at": stamp}
+        self._links = {}
 
-        self._loop = None
-
+        # call id -> (scope, future)
         self._pending = {}
 
-        self._device = {}
+    def online(self, scope=None) -> bool:
 
-        self._connected_at = None
-
-    def online(self) -> bool:
+        key = _scope_of(scope)
 
         with self._lock:
 
-            return self._ws is not None
+            return key in self._links
 
-    def info(self) -> dict:
+    def info(self, scope=None) -> dict:
+
+        key = _scope_of(scope)
 
         with self._lock:
+
+            link = self._links.get(key)
 
             return {
-                "online": self._ws is not None,
-                "device": dict(self._device),
-                "connected_at": self._connected_at,
+                "online": link is not None,
+                "device": dict(link["device"]) if link else {},
+                "connected_at": link["connected_at"] if link else None,
             }
 
-    def attach(self, websocket, loop) -> None:
+    def attach(self, websocket, loop, scope="") -> None:
+
+        key = scope or ""
 
         with self._lock:
 
-            self._ws = websocket
+            self._links[key] = {
+                "ws": websocket,
+                "loop": loop,
+                "device": {},
+                "connected_at": time.time(),
+            }
 
-            self._loop = loop
+    def detach(self, websocket=None, scope=None) -> None:
+        """Drop an agent; calls waiting on it fail at once."""
 
-            self._device = {}
-
-            self._connected_at = time.time()
-
-    def detach(self, websocket=None) -> None:
-        """Drop the agent; calls waiting on it fail at once."""
+        dropped = []
 
         with self._lock:
 
-            if websocket is not None and websocket is not self._ws:
+            if websocket is not None:
 
-                return
+                for key, link in list(self._links.items()):
 
-            self._ws = None
+                    if link["ws"] is websocket:
 
-            self._loop = None
+                        self._links.pop(key, None)
+                        dropped.append(key)
 
-            pending = list(self._pending.values())
+                if not dropped:
 
-            self._pending.clear()
+                    # The websocket was already replaced by a newer agent.
+                    return
+
+            else:
+
+                key = _scope_of(scope)
+
+                if self._links.pop(key, None) is not None:
+
+                    dropped.append(key)
+
+            pending = []
+
+            for call_id, (call_scope, future) in list(self._pending.items()):
+
+                if call_scope in dropped:
+
+                    self._pending.pop(call_id, None)
+                    pending.append(future)
 
         for future in pending:
 
@@ -110,17 +146,20 @@ class DeviceBridge:
 
                 future.cancel()
 
-    def identify(self, info: dict) -> None:
+    def identify(self, info: dict, scope=None) -> None:
+
+        key = _scope_of(scope)
 
         with self._lock:
 
-            self._device.update({
+            link = self._links.get(key)
 
-                key: value for key, value in (info or {}).items()
+            if link is not None:
 
-                if key in ("name", "platform")
-
-            })
+                link["device"].update({
+                    key: value for key, value in (info or {}).items()
+                    if key in ("name", "platform")
+                })
 
     def resolve(self, message: dict) -> None:
         """The agent answered a call: wake the waiting thread."""
@@ -129,21 +168,24 @@ class DeviceBridge:
 
         with self._lock:
 
-            future = self._pending.pop(call_id, None)
+            item = self._pending.pop(call_id, None)
 
-        if future is not None and not future.done():
+        if item is not None:
 
-            future.set_result(message)
+            future = item[1]
 
-    async def _request(self, websocket, call_id, frame, timeout):
+            if not future.done():
+
+                future.set_result(message)
+
+    async def _request(self, websocket, call_id, frame, timeout, scope):
 
         loop = asyncio.get_running_loop()
-
         future = loop.create_future()
 
         with self._lock:
 
-            self._pending[call_id] = future
+            self._pending[call_id] = (scope, future)
 
         try:
 
@@ -157,18 +199,21 @@ class DeviceBridge:
 
                 self._pending.pop(call_id, None)
 
-    def call(self, op: str, timeout: float = 30, **payload) -> dict:
-        """Ask the PC to run one op. Safe to call from any worker thread.
+    def call(self, op: str, timeout: float = 30, scope=None, **payload) -> dict:
+        """Ask the user's PC to run one op. Safe to call from any worker thread.
 
         Returns {"ok": True, "result": ...} or
         {"ok": False, "error": "...", "offline": bool}.
         """
 
+        key = _scope_of(scope)
+
         with self._lock:
 
-            websocket = self._ws
+            link = self._links.get(key)
 
-            loop = self._loop
+            websocket = link["ws"] if link else None
+            loop = link["loop"] if link else None
 
         if websocket is None or loop is None:
 
@@ -182,7 +227,7 @@ class DeviceBridge:
 
             waiting = asyncio.run_coroutine_threadsafe(
 
-                self._request(websocket, call_id, frame, timeout), loop
+                self._request(websocket, call_id, frame, timeout, key), loop
             )
 
             reply = waiting.result(timeout + 5)
@@ -214,7 +259,7 @@ BRIDGE = DeviceBridge()
 
 
 def call_on_device(op: str, timeout: float = 30, **payload) -> dict:
-    """Run an op on the PC and return a normal {"success": ...} dict."""
+    """Run an op on the user's PC and return a normal {"success": ...} dict."""
 
     reply = BRIDGE.call(op, timeout=timeout, **payload)
 

@@ -3,7 +3,10 @@
 Run it on the PC that JARVIS should control (Windows for app, screen, sound and
 microphone actions):
 
-    python device_agent.py --server https://jarvis-oc13.onrender.com --password <JARVIS_PASSWORD>
+    python device_agent.py --server https://jarvis-oc13.onrender.com --username <your username> --password <your password>
+
+The main account uses the server password (JARVIS_PASSWORD). A member account
+uses its own login username and password, so each account controls its own PC.
 
 Keep the window open. The agent connects out to the server over a WebSocket,
 so no port has to be opened on the router. While it is connected, the web page
@@ -37,6 +40,7 @@ SAMPLE = "Hello. I'm Jarvis, your personal assistant. This is how I sound."
 
 SERVER_HTTP = ""
 PASSWORD = ""
+USERNAME = ""
 
 _brain = None
 
@@ -176,7 +180,7 @@ def _cloud_chat(message):
         response = requests.post(
             f"{SERVER_HTTP}/chat",
             json={"message": message},
-            auth=("jarvis", PASSWORD),
+            auth=(USERNAME or "jarvis", PASSWORD),
             timeout=130,
         )
 
@@ -435,9 +439,9 @@ def _handle(ws, lock, loop, message):
         print(f"Could not answer the server: {error}")
 
 
-async def run(server, password):
+async def run(server, password, username=""):
 
-    global SERVER_HTTP, PASSWORD
+    global SERVER_HTTP, PASSWORD, USERNAME
 
     SERVER_HTTP = server.rstrip("/")
 
@@ -446,10 +450,18 @@ async def run(server, password):
 
     PASSWORD = password
 
+    USERNAME = (username or "").strip()
+
+    query = {"password": password}
+
+    if USERNAME:
+
+        query["username"] = USERNAME
+
     socket_url = (
         SERVER_HTTP.replace("https://", "wss://").replace("http://", "ws://")
         + "/device/ws?"
-        + urlencode({"password": password})
+        + urlencode(query)
     )
 
     backoff = 2
@@ -525,9 +537,15 @@ def main():
     )
 
     parser.add_argument(
+        "--username",
+        default=os.getenv("JARVIS_USERNAME", ""),
+        help="Your JARVIS login name (needed for a member account)",
+    )
+
+    parser.add_argument(
         "--password",
         default=os.getenv("JARVIS_PASSWORD", ""),
-        help="The JARVIS_PASSWORD set on the server",
+        help="Your JARVIS login password (the server JARVIS_PASSWORD for the main account)",
     )
 
     args = parser.parse_args()
@@ -540,7 +558,7 @@ def main():
         )
 
     try:
-        asyncio.run(run(args.server, args.password))
+        asyncio.run(run(args.server, args.password, args.username))
     except KeyboardInterrupt:
         print("\nStopped.")
 

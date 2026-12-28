@@ -1,9 +1,13 @@
 """Login page and private data for each account."""
 
+import time
 import uuid
+
+import pytest
 
 import main as app_module
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 
 def fresh_client() -> TestClient:
@@ -190,14 +194,23 @@ def test_member_cannot_run_pc_actions(monkeypatch):
 
     assert member.post("/auth/register", json={"username": username, "password": "secret123"}).status_code == 200
 
-    # Opening apps and PC stats work for every account.
+    # Opening apps and PC stats work for every account, but on a public server
+    # they need the member's own PC. Without the device agent they get a clear
+    # offline answer, never the Render server's apps or stats.
     monkeypatch.setattr(app_module.BRIDGE, "online", lambda: False)
-    monkeypatch.setattr(app_module, "open_application", lambda name: f"Opening {name}.")
     launched = member.post("/launch", json={"app": "calculator"})
-    assert launched.status_code == 200 and launched.json()["success"] is True
+    assert launched.status_code == 200
+    assert launched.json()["success"] is False
+    assert launched.json()["offline"] is True
     opened = member.post("/open-app/calculator")
-    assert opened.status_code == 200 and opened.json()["success"] is True
-    assert member.get("/stats").status_code == 200
+    assert opened.status_code == 200 and opened.json()["success"] is False
+    assert member.get("/stats").status_code == 503
+    assert member.get("/system-info").json()["offline"] is True
+
+    # PC commands from the chat also ask for the device agent.
+    offline = member.post("/command", json={"message": "open whatsapp"}).json()
+    assert offline["handled"] is True and offline["error"] is True
+    assert "not connected" in offline["reply"].lower()
 
     # Members can run app and website commands from the chat.
     from tools import commands as command_tools
@@ -220,3 +233,44 @@ def test_member_cannot_run_pc_actions(monkeypatch):
     members_chat = member.post("/chats/append", json={"messages": [{"role": "user", "text": "hello"}]})
     assert members_chat.status_code == 200
     assert member.get("/chats").status_code == 200
+
+
+def test_each_member_connects_its_own_device_agent(monkeypatch):
+
+    monkeypatch.setattr(app_module.settings, "PASSWORD", "open-sesame")
+
+    member = fresh_client()
+    other = fresh_client()
+    username = name("pcuser")
+
+    assert member.post("/auth/register", json={"username": username, "password": "secret123"}).status_code == 200
+    assert other.post("/auth/register", json={"username": name("other"), "password": "secret456"}).status_code == 200
+
+    # A wrong member password is rejected.
+    with pytest.raises(WebSocketDisconnect) as error:
+        with member.websocket_connect(
+            f"/device/ws?username={username}&password=wrong-password"
+        ) as websocket:
+            websocket.receive_json()
+    assert error.value.code == 1008
+
+    # The member's device agent logs in with the member's own username and password.
+    with member.websocket_connect(
+        f"/device/ws?username={username}&password=secret123"
+    ) as websocket:
+        assert websocket.receive_json() == {"status": "ready"}
+        websocket.send_json({"type": "hello", "name": "MemberPC", "platform": "Windows"})
+        status = member.get("/device/status").json()
+        for _ in range(40):
+            if status["device"].get("name") == "MemberPC":
+                break
+            time.sleep(0.05)
+            status = member.get("/device/status").json()
+        assert status["online"] is True
+        assert status["device"]["name"] == "MemberPC"
+        # Other accounts do not see or share this PC.
+        assert other.get("/device/status").json()["online"] is False
+        owner_view = fresh_client().get("/device/status", auth=("owner", "open-sesame")).json()
+        assert owner_view["online"] is False
+
+    assert member.get("/device/status").json()["online"] is False

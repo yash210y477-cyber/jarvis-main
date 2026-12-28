@@ -20,12 +20,14 @@ PC_TOOLS = {
 }
 
 OFFLINE_PC = (
-    "The PC device agent is offline. Start device_agent.py on your PC, "
-    "then try again."
+    "Your PC is not connected. Start the device agent on your PC "
+    "(python device_agent.py --server <this URL> --username <your username> "
+    "--password <your password>), then try again."
 )
 
 
 def _run_tool(tool: str, arguments: dict) -> dict:
+    from config.settings import settings
     from remote.device_bridge import BRIDGE, call_on_device
 
     if BRIDGE.online():
@@ -36,8 +38,10 @@ def _run_tool(tool: str, arguments: dict) -> dict:
             return result
         return {"success": True, "message": str(result)}
 
-    if os.name != "nt" and tool in PC_TOOLS:
-        return {"success": False, "error": OFFLINE_PC}
+    # On a public server (or on Linux) PC actions must run on the user's own PC,
+    # never on the server itself.
+    if tool in PC_TOOLS and (settings.PASSWORD or os.name != "nt"):
+        return {"success": False, "offline": True, "error": OFFLINE_PC}
 
     entry = builtin.REGISTRY.get(tool)
     if not entry:

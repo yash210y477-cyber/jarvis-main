@@ -28,7 +28,7 @@ from api.voice import router as voice_router
 from config.caller import set_caller, set_user_scope, user_scope
 from config.security import check_request, is_same_origin
 from config.settings import settings
-from remote.device_bridge import BRIDGE, call_on_device
+from remote.device_bridge import BRIDGE, OFFLINE_ERROR, call_on_device
 
 app = FastAPI(
     title="JARVIS AI",
@@ -474,9 +474,18 @@ def command(data: dict):
         }
 
 
+def _offline_pc_error() -> dict:
+    """PC actions never fall back to the public server; the user's PC must be online."""
+    return {"success": False, "offline": True, "error": OFFLINE_ERROR}
+
+
 @app.get("/stats")
 def stats():
-    """Dashboard stats for the Mina frontend: {cpu, memory, storage}."""
+    """Dashboard stats for the Mina frontend: {cpu, memory, storage}.
+
+    On a public server the numbers come from the user's own PC. When that PC
+    is offline the server does not show its own container stats.
+    """
     try:
         if BRIDGE.online():
             result = call_on_device("stats", timeout=10)
@@ -486,7 +495,11 @@ def stats():
                     "memory": int(result.get("memory", 0)),
                     "storage": int(result.get("storage", 0)),
                 }
+        if settings.PASSWORD:
+            raise HTTPException(status_code=503, detail=OFFLINE_ERROR)
         return system_stats()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
@@ -538,6 +551,9 @@ def get_system_info():
             result = call_on_device("system_info", timeout=10)
             if result.get("success"):
                 return result
+
+        if settings.PASSWORD:
+            return _offline_pc_error()
 
         hostname = socket.gethostname()
 
@@ -614,6 +630,16 @@ def launch(data: dict):
         return {
             "reply": result.get("error") or f"Could not open {name}.",
             "success": False,
+            "offline": bool(result.get("offline")),
+            "app": name,
+        }
+
+    if settings.PASSWORD:
+        return {
+            "reply": OFFLINE_ERROR,
+            "error": OFFLINE_ERROR,
+            "success": False,
+            "offline": True,
             "app": name,
         }
 
@@ -629,8 +655,11 @@ def open_app(app_name: str):
         )
         return {
             "success": bool(result.get("success")),
+            "offline": bool(result.get("offline")),
             "message": result.get("message") or result.get("error") or f"Opening {app_name}.",
         }
+    if settings.PASSWORD:
+        return {"success": False, "offline": True, "message": OFFLINE_ERROR, "error": OFFLINE_ERROR}
     try:
         message = open_application(app_name)
         return {"success": True, "message": message}
@@ -872,7 +901,14 @@ async def voice_socket(websocket: WebSocket):
 
 @app.websocket("/device/ws")
 async def device_socket(websocket: WebSocket):
-    """The PC agent connects here to run local actions for this server."""
+    """A PC agent connects here for one account.
+
+    The main account logs in with the server password (JARVIS_PASSWORD); a
+    member logs in with `username` + their own password. Each account gets its
+    own link, so one account's PC never runs another account's actions.
+    """
+
+    from auth import users
 
     password = settings.PASSWORD
 
@@ -882,14 +918,24 @@ async def device_socket(websocket: WebSocket):
         or ""
     )
 
+    username = users.clean_username(websocket.query_params.get("username") or "")
+
     # Only a server with a login password accepts an agent.
-    if not password or not hmac.compare_digest(given, password):
+    if not password or not given:
+        await websocket.close(code=1008)
+        return
+
+    if hmac.compare_digest(given, password):
+        scope = ""
+    elif username and users.verify_user(username, given):
+        scope = users.scope_for(username)
+    else:
         await websocket.close(code=1008)
         return
 
     await websocket.accept()
 
-    BRIDGE.attach(websocket, asyncio.get_running_loop())
+    BRIDGE.attach(websocket, asyncio.get_running_loop(), scope=scope)
 
     await websocket.send_json({"status": "ready"})
 
@@ -908,7 +954,7 @@ async def device_socket(websocket: WebSocket):
                 BRIDGE.identify({
                     "name": message.get("name") or "PC",
                     "platform": message.get("platform") or "",
-                })
+                }, scope=scope)
             elif "id" in message:
                 BRIDGE.resolve(message)
 

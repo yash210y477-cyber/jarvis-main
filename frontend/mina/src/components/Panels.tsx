@@ -5,7 +5,8 @@ import { FadeIn } from './ui';
 import { useJarvis } from '../state';
 import AIPanel from './AIPanel';
 
-import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, type ChatSummary, type LanguageOption, type MemoryFact, type Voice } from '../lib/jarvis';
+import { API } from '../config';
+import { getMemory, addMemoryNote, deleteMemoryNote, deleteMemoryFact, getVoices, getLanguage, getChats, getChat, deleteChat, setJarvisVoice, setLanguage, previewVoice, changePassword, getDeviceStatus, type ChatSummary, type LanguageOption, type MemoryFact, type Voice, type DeviceStatus } from '../lib/jarvis';
 
 const Head = ({ children }: { children: ReactNode }) => (
   <FadeIn><h2 className="hero-heading font-black uppercase leading-none tracking-tight text-center mb-10 sm:mb-14" style={{ fontSize: 'clamp(3rem, 12vw, 160px)' }}>{children}</h2></FadeIn>
@@ -149,6 +150,46 @@ const REPLY_LANGUAGES: LanguageOption[] = [
   { id: 'hinglish', label: 'Hinglish' },
 ];
 
+function DeviceAgent() {
+  const { username } = useJarvis();
+  const [status, setStatus] = useState<DeviceStatus | null>(null);
+  const [copied, setCopied] = useState(false);
+  const load = async () => setStatus(await getDeviceStatus());
+  usePolling(load);
+  useEffect(() => {
+    if (status?.online) return;
+    const timer = window.setInterval(() => { void load(); }, 8000);
+    return () => window.clearInterval(timer);
+  }, [status?.online]);
+  const origin = (API || window.location.origin).replace(/\/$/, '');
+  const user = username || '<your username>';
+  const command = `.\\.venv\\Scripts\\python.exe device_agent.py --server ${origin} --username ${user} --password <your password>`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(command); setCopied(true); window.setTimeout(() => setCopied(false), 2000); }
+    catch { setCopied(false); }
+  };
+  const online = !!status?.online;
+  return (
+    <div className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base border-t border-[#D7E2EA]/15 pt-4">
+      Connect your PC
+      <span className="text-[11px] normal-case tracking-normal opacity-75">
+        Apps and PC stats run on your own Windows PC. Start the device agent on your PC to connect it.
+      </span>
+      <span className="text-[11px] normal-case tracking-normal flex items-center gap-2">
+        <span className="inline-block w-2 h-2 rounded-full" style={{ background: online ? '#4ADE80' : '#F87171' }} />
+        {status === null ? 'Checking device status…' : online ? `Device online${status.device?.name ? `: ${status.device.name}` : ''}` : 'Device offline'}
+      </span>
+      <div className="flex flex-wrap gap-3 items-center">
+        <code className="flex-1 min-w-0 break-all bg-[#D7E2EA]/10 rounded-2xl px-4 py-2 text-[11px] normal-case tracking-normal">{command}</code>
+        <button type="button" className={ghost} onClick={copy}>{copied ? 'Copied' : 'Copy command'}</button>
+      </div>
+      <span className="text-[11px] normal-case tracking-normal opacity-60">
+        Run this in the backend folder (JARVIS venv) and keep the window open. The main account can also use the server JARVIS_PASSWORD.
+      </span>
+    </div>
+  );
+}
+
 function SettingsPanel() {
   const { voiceReplies, setVoiceReplies, authed, owner, replyLanguage, chooseReplyLanguage } = useJarvis();
   const [curPass, setCurPass] = useState('');
@@ -257,6 +298,7 @@ function SettingsPanel() {
             {note && <span className="text-[11px] normal-case tracking-normal opacity-70">{note}</span>}
           </label>
         )}
+        {authed && <DeviceAgent />}
         {authed && !owner && (
           <div className="flex flex-col gap-2 font-medium uppercase tracking-widest text-sm sm:text-base border-t border-[#D7E2EA]/15 pt-4">
             Change password

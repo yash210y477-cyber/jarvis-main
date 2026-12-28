@@ -181,16 +181,20 @@ screen, sound and microphone actions):
 
 ```bat
 cd backend
-.\.venv\Scripts\python.exe device_agent.py --server https://<your-service>.onrender.com --password <JARVIS_PASSWORD>
+.\.venv\Scripts\python.exe device_agent.py --server https://<your-service>.onrender.com --username <your username> --password <your password>
 ```
+
+Each account connects its own PC. The main account uses the server password
+(`JARVIS_PASSWORD`); a member logs in with their own username and password.
+Settings shows the exact command with a Copy button and the online status.
 
 Keep that window open. The agent connects out to the server, so no router
 port is needed. While it is connected, the public page runs these on your PC:
 open/close apps, volume, screenshots, screen reading, the speaker (voice
 replies and preview), push-to-talk (Ctrl+Alt), notifications and Telegram
 calls. Check `GET /device/status`: `{"success": true, "online": true}`.
-Without the agent, chat and memory still work and the page falls back to the
-browser voice.
+Without the agent, chat and memory still work, and apps or PC stats on a public
+server return a clear offline error instead of using the server itself.
 
 ## Deploy (frontend)
 

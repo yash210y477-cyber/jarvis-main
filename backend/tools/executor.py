@@ -1,4 +1,5 @@
-from remote.device_bridge import BRIDGE, device_tool
+from config.settings import settings
+from remote.device_bridge import BRIDGE, OFFLINE_ERROR, device_tool
 from tools.registry import ToolRegistry
 
 
@@ -47,6 +48,21 @@ class ActionExecutor:
                 "success": True,
                 "tool": tool_name,
                 "result": reply.get("result")
+            }
+
+        # A public server must not run PC-only tools on itself while the user's
+        # PC is offline; the user gets a clear offline error instead.
+        if device_tool(tool_name) and settings.PASSWORD:
+
+            return {
+
+                "success": False,
+
+                "tool": tool_name,
+
+                "offline": True,
+
+                "error": OFFLINE_ERROR,
             }
 
         handler = tool["handler"]

@@ -208,7 +208,23 @@ export async function launchApp(app: string): Promise<string> {
   catch { return `Couldn't open ${app}: backend at ${API} isn't responding.`; }
 }
 export async function getStats(): Promise<Stats | null> {
-  try { const r = await fetch(`${API}/stats`); return await r.json(); } catch { return null; }
+  try {
+    const r = await fetch(`${API}/stats`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    return typeof d?.cpu === 'number' ? d : null;
+  } catch { return null; }
+}
+
+// Is this account's own PC connected through the device agent?
+export type DeviceStatus = { online: boolean; device: { name?: string; platform?: string }; connected_at: number | null };
+export async function getDeviceStatus(): Promise<DeviceStatus | null> {
+  try {
+    const r = await fetch(`${API}/device/status`, { cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return { online: !!d.online, device: d.device ?? {}, connected_at: d.connected_at ?? null };
+  } catch { return null; }
 }
 
 // App, website and search commands run on the connected PC without using an AI model.
