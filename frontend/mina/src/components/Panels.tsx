@@ -195,6 +195,7 @@ function DeviceAgent() {
       Connect your PC
       <span className="text-[11px] normal-case tracking-normal opacity-75">
         Apps and PC stats run on your own Windows PC. Start the device agent on your PC to connect it.
+        The Device Agent works on Windows only. macOS and Linux are not supported yet.
       </span>
       {/Android|iPhone|iPad|iPod|Mobile/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent) && (
         <span className="text-[11px] normal-case tracking-normal rounded-2xl border border-[#D9963A]/40 bg-[#D9963A]/10 p-3 opacity-90">
